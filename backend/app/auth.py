@@ -43,9 +43,10 @@ def get_token_verifier(settings: Annotated[Settings, Depends(get_settings)]) -> 
             client = _auth_client(
                 settings.supabase_url, settings.supabase_publishable_key.get_secret_value()
             )
-            return client.auth.get_claims(token)["claims"]
-        except SupabaseException:
+        except SupabaseException, ValueError:
             raise AppError("not_configured", "Sign-in is not set up.") from None
+        try:
+            return client.auth.get_claims(token)["claims"]
         except AuthRetryableError, httpx.HTTPError, OSError:
             raise AppError("database_unavailable") from None
         except (AuthError, ValueError, PyJWTError) as error:
@@ -75,8 +76,14 @@ def get_caller(
         raise AppError("unauthenticated") from None
     if claims.get("role") != "authenticated":
         raise AppError("unauthenticated")
-    if not db.rpc("my_library"):
+    library = db.rpc("my_library")
+    if not library:
         raise AppError("unauthenticated", "This account is not the owner.", status=403)
+    try:
+        UUID(library)
+    except ValueError, TypeError, AttributeError:
+        # Such as an error page sent with status 200, which the client returns as text.
+        raise AppError("database_unavailable") from None
     return Caller("owner", user_id, token)
 
 

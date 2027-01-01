@@ -13,6 +13,7 @@ from fastapi.testclient import TestClient
 
 from app import auth, main
 from app.auth import Caller, get_caller, get_token_verifier, require_owner
+from app.db import SupabaseDb, get_db
 from app.errors import AppError
 from tests import pg
 from tests.conftest import OWNER_HEADERS, STRANGER_HEADERS
@@ -110,6 +111,27 @@ def test_not_owner(client):
     for path in ("/anyone", "/owner"):
         response = client.get(path, headers=STRANGER_HEADERS)
         assert outcome(response) == (403, "unauthenticated")
+
+
+@pytest.mark.parametrize(
+    ("status", "body", "expected"),
+    [
+        (200, "null", (403, "unauthenticated")),
+        (200, "<html>", (503, "database_unavailable")),
+        (200, '{"a": 1}', (503, "database_unavailable")),
+        (502, "<html>", (503, "database_unavailable")),
+        (401, '{"code": "PGRST301", "message": "x"}', (401, "unauthenticated")),
+    ],
+)
+def test_membership_fails_closed(client, settings, monkeypatch, status, body, expected):
+    def reply(request, **options):
+        assert request.headers["authorization"] == OWNER_HEADERS["Authorization"]
+        return httpx.Response(status, text=body, request=request)
+
+    db = SupabaseDb(settings, pg.OWNER_TOKEN)
+    client.app.dependency_overrides[get_db] = lambda: db
+    monkeypatch.setattr(db._caller.postgrest.session, "send", reply)
+    assert outcome(client.get("/anyone", headers=OWNER_HEADERS)) == expected
 
 
 @pytest.mark.parametrize("route", api_routes())
@@ -245,6 +267,7 @@ def test_not_configured(settings, name):
     assert refusal(settings, signed()) == ("not_configured", 503)
 
 
-def test_wrong_supabase_url(settings):
-    settings.supabase_url = "not-a-url"
+@pytest.mark.parametrize("url", ["not-a-url", "http://[bad"])
+def test_wrong_supabase_url(settings, url):
+    settings.supabase_url = url
     assert refusal(settings, signed()) == ("not_configured", 503)
