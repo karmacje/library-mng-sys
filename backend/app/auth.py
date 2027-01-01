@@ -1,10 +1,17 @@
 from collections.abc import Callable
 from dataclasses import dataclass, field
+from functools import lru_cache
 from typing import Annotated, Any, Literal
 from uuid import UUID
 
+import httpx
 from fastapi import Depends, Request
+from jwt import PyJWTError
+from supabase import Client, SupabaseException, create_client
+from supabase.lib.client_options import SyncClientOptions
+from supabase_auth.errors import AuthError, AuthRetryableError
 
+from app.config import Settings, get_settings
 from app.db import Db, bearer_token, get_db
 from app.errors import AppError
 
@@ -18,11 +25,35 @@ class Caller:
     token: str | None = field(default=None, repr=False)
 
 
-def get_token_verifier() -> Verifier:
+@lru_cache(maxsize=1)
+def _auth_client(url: str, key: str) -> Client:
+    """One per process: it caches Supabase's public keys. It never holds a session."""
+    return create_client(
+        url, key, SyncClientOptions(persist_session=False, auto_refresh_token=False)
+    )
+
+
+def get_token_verifier(settings: Annotated[Settings, Depends(get_settings)]) -> Verifier:
     """Token to claims. Raises `unauthenticated` for a bad token."""
 
     def verify(token: str) -> dict[str, Any]:
-        raise AppError("not_configured")  # BE-2 puts the real Supabase check here.
+        if not settings.supabase_url or not settings.supabase_publishable_key:
+            raise AppError("not_configured", "Sign-in is not set up.")
+        try:
+            client = _auth_client(
+                settings.supabase_url, settings.supabase_publishable_key.get_secret_value()
+            )
+            return client.auth.get_claims(token)["claims"]
+        except SupabaseException:
+            raise AppError("not_configured", "Sign-in is not set up.") from None
+        except AuthRetryableError, httpx.HTTPError, OSError:
+            raise AppError("database_unavailable") from None
+        except (AuthError, ValueError, PyJWTError) as error:
+            # The library keeps Supabase's HTTP error, if there was one, as the cause.
+            cause = error.__cause__
+            if isinstance(cause, httpx.HTTPStatusError) and cause.response.status_code >= 500:
+                raise AppError("database_unavailable") from None
+            raise AppError("unauthenticated") from None
 
     return verify
 
