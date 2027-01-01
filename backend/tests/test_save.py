@@ -5,6 +5,7 @@ from uuid import uuid4
 import psycopg
 import pytest
 
+from app.errors import AppError
 from tests import pg
 
 FANTASY = "00000000-0000-4000-8000-000000000021"
@@ -179,11 +180,13 @@ def test_owner_only(demo, stranger, admin):
     assert counts(admin) == (0, 0, 0)
 
 
-def test_function_checks_copies(owner_db, admin):
+def test_function_checks_rows(owner_db, admin):
     """The owner can also call the function without this API."""
-    for copies in (-1, 0, None, 1_000_001):
-        with pytest.raises(Exception, match="invalid_input"):
-            owner_db.rpc("save_books", {"p_items": [row(copies=copies)]})
+    bad = [{"copies": copies} for copies in (-1, 0, None, 1_000_001)]
+    bad += [{"title": title} for title in ("", "\t\u3000", None)]
+    for changes in bad:
+        with pytest.raises(AppError, match="invalid_input"):
+            owner_db.rpc("save_books", {"p_items": [row(**changes)]})
     assert counts(admin) == (0, 0, 0)
 
 

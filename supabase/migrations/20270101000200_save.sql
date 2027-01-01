@@ -28,8 +28,10 @@ begin
         'receipt', r.receipt, 'result', 'already_saved', 'book_id', saved);
       continue;
     end if;
-    if r.copies is null or r.copies not between 1 and 1000000 then
-      raise exception 'copies out of range' using errcode = 'LK004';
+    -- The API checks these too, but the owner can call this function without it.
+    if coalesce(public.book_match(r.title), '') = ''
+      or r.copies is null or r.copies not between 1 and 1000000 then
+      raise exception 'blank title or copies out of range' using errcode = 'LK004';
     end if;
 
     -- The expressions of books_match_idx. Sees rows inserted earlier in this loop.
