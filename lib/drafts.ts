@@ -46,10 +46,17 @@ export const keepLast = (ownerKey: string, state: State) =>
   localStorage.setItem(lastKey(ownerKey), JSON.stringify(state));
 export const dropLast = (ownerKey: string) => globalThis.localStorage?.removeItem(lastKey(ownerKey));
 
+function readLast(ownerKey: string): State | null {
+  try {
+    return JSON.parse(globalThis.localStorage?.getItem(lastKey(ownerKey)) ?? "null");
+  } catch {
+    return null; // Damaged: the batch in IndexedDB is the best there is.
+  }
+}
+
 export async function loadState(ownerKey: string): Promise<State | null> {
-  const last = globalThis.localStorage?.getItem(lastKey(ownerKey));
-  if (last) {
-    const state: State = JSON.parse(last);
+  const state = readLast(ownerKey);
+  if (state) {
     await storeState(ownerKey, state).then(
       () => dropLast(ownerKey),
       () => {}, // Still in `localStorage`.

@@ -109,9 +109,9 @@ function tokenOf(session: Session | null, error: AuthError | null) {
   return session?.access_token ?? null;
 }
 
-/** **Try demo**. Remembered in this browser. Does nothing for an owner. */
+/** **Try demo**. Remembered in this browser. Does nothing while an owner's session is stored. */
 export function startDemo() {
-  if (state.mode === "owner") return;
+  if (storedOwner()) return;
   localStorage.setItem(DEMO_KEY, "demo");
   set(withoutSession());
 }

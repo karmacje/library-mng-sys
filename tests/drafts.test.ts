@@ -55,6 +55,8 @@ test("the change of a page that was closed wins and is stored, for its own key o
   expect(await loadState("owner:1")).toEqual(stored);
   expect(kept.size).toBe(0);
   expect(await loadState("demo")).toEqual(last);
+  for (const key of KEYS) kept.set(`lkks-last:${key}`, "{damaged");
+  expect(await loadState("demo")).toEqual(last);
   keepLast("demo", stored);
   await deleteAll("demo");
   expect(await loadState("demo")).toBeNull();
