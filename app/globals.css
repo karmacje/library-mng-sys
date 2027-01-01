@@ -1,0 +1,42 @@
+@import "tailwindcss" source(none);
+@source "./";
+@source "../components";
+@source "../lib";
+
+/* Only the colours of docs/specs/FRONTEND-SPEC.md, "Look", exist. */
+@theme {
+  --color-*: initial;
+  --color-background: #f6f8f6;
+  --color-paper: #ffffff;
+  --color-foreground: #24382f;
+  --color-muted: #5f6b63;
+  --color-line: #e3e9e4;
+  --color-green: #245d43;
+  --color-green-dark: #16442f;
+  --color-tint: #edf4ee;
+  --color-warn: #8a5300;
+  --color-warn-bg: #fff6e5;
+  --color-danger: #a32626;
+  --color-danger-bg: #fdeeee;
+}
+
+@theme inline {
+  --font-sans: var(--font-geist-sans), system-ui, sans-serif;
+}
+
+@layer base {
+  html {
+    color-scheme: light;
+    background: var(--color-background);
+    color: var(--color-foreground);
+  }
+
+  html:has(dialog[open]) {
+    overflow: hidden;
+  }
+
+  :focus-visible {
+    outline: 2px solid var(--color-green-dark);
+    outline-offset: 2px;
+  }
+}

@@ -1,0 +1,37 @@
+"use client";
+
+import { useRouter } from "next/navigation";
+import { type ReactNode, useEffect } from "react";
+
+import { EmptyMenu, Menu } from "@/components/menu";
+import { Messages, MessagesProvider } from "@/lib/messages";
+import { useMode, useOwnerKey } from "@/lib/session";
+import { TaxonomyProvider } from "@/lib/taxonomy";
+import { BatchProvider } from "@/lib/use-batch";
+
+export default function AppLayout({ children }: { children: ReactNode }) {
+  const mode = useMode();
+  const ownerKey = useOwnerKey();
+  const router = useRouter();
+  useEffect(() => {
+    if (mode === "none") router.replace("/");
+  }, [mode, router]);
+
+  // Never the wrong mode: nothing is shown until it is known.
+  if (!ownerKey) return <EmptyMenu />;
+  return (
+    <MessagesProvider>
+      <TaxonomyProvider>
+        <BatchProvider key={ownerKey} ownerKey={ownerKey}>
+          <Menu />
+          <main className="px-4 pt-6 pb-[calc(5.5rem+env(safe-area-inset-bottom))] md:ml-56 md:px-8 md:pb-10">
+            <div className="mx-auto max-w-5xl">
+              <Messages />
+              {children}
+            </div>
+          </main>
+        </BatchProvider>
+      </TaxonomyProvider>
+    </MessagesProvider>
+  );
+}
