@@ -1,6 +1,7 @@
 import logging
 import re
 import time
+from concurrent.futures import ThreadPoolExecutor
 from typing import Annotated
 
 import httpx
@@ -79,6 +80,11 @@ def test_owner(client):
 def test_bad_token_never_demo(client, path, header):
     response = client.get(path, headers={"Authorization": header})
     assert outcome(response) == (401, "unauthenticated")
+
+
+def test_routes_are_found():
+    """Guards the tests below: with no routes they would all be skipped."""
+    assert {"GET /api/books", "DELETE /api/books/{id}", "POST /api/extract"} <= set(api_routes())
 
 
 @pytest.mark.parametrize("route", api_routes())
@@ -252,9 +258,29 @@ def test_auth_unavailable(client, settings, auth_server, caplog, reply, legacy):
     assert "private-text" not in seen and token not in seen
 
 
-def test_no_token_in_logs(client, auth_server, caplog):
+def test_one_client_per_process(settings, monkeypatch):
+    built = []
+
+    class Client:
+        def __init__(self, *args):
+            built.append(args)
+            time.sleep(0.05)
+            self.auth = self
+
+        def get_claims(self, token):
+            return {"claims": {}}
+
+    monkeypatch.setattr(auth, "create_client", Client)
+    auth._auth_client.cache_clear()
+    with ThreadPoolExecutor(20) as pool:
+        list(pool.map(get_token_verifier(settings), ["token"] * 20))
+    auth._auth_client.cache_clear()
+    assert len(built) == 1
+
+
+@pytest.mark.parametrize("token", [signed(OTHER_KEY), signed(exp=1)])
+def test_no_token_in_logs(client, auth_server, caplog, token):
     del client.app.dependency_overrides[get_token_verifier]
-    token = signed(OTHER_KEY)
     with caplog.at_level(logging.DEBUG):
         response = client.get("/anyone", headers={"Authorization": f"Bearer {token}"})
     assert outcome(response) == (401, "unauthenticated")

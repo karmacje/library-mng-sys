@@ -1,6 +1,7 @@
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from functools import lru_cache
+from threading import Lock
 from typing import Annotated, Any, Literal
 from uuid import UUID
 
@@ -25,6 +26,9 @@ class Caller:
     token: str | None = field(default=None, repr=False)
 
 
+_client_lock = Lock()  # lru_cache alone lets simultaneous first calls each build one
+
+
 @lru_cache(maxsize=1)
 def _auth_client(url: str, key: str) -> Client:
     """One per process: it caches Supabase's public keys. It never holds a session."""
@@ -40,9 +44,10 @@ def get_token_verifier(settings: Annotated[Settings, Depends(get_settings)]) -> 
         if not settings.supabase_url or not settings.supabase_publishable_key:
             raise AppError("not_configured", "Sign-in is not set up.")
         try:
-            client = _auth_client(
-                settings.supabase_url, settings.supabase_publishable_key.get_secret_value()
-            )
+            with _client_lock:
+                client = _auth_client(
+                    settings.supabase_url, settings.supabase_publishable_key.get_secret_value()
+                )
         except SupabaseException, ValueError:
             raise AppError("not_configured", "Sign-in is not set up.") from None
         try:
