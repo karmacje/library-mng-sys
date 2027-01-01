@@ -1,3 +1,4 @@
+from functools import lru_cache
 from pathlib import Path
 
 from pydantic import SecretStr
@@ -19,3 +20,8 @@ class Settings(BaseSettings):
     demo_ip_salt: SecretStr | None = None
     demo_visitor_daily_cap: int = 2
     demo_total_daily_cap: int = 25
+
+
+@lru_cache
+def get_settings() -> Settings:
+    return Settings()

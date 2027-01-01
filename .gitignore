@@ -22,6 +22,10 @@ coverage.xml
 htmlcov/
 coverage/
 
+# Playwright
+test-results/
+playwright-report/
+
 # Next.js
 node_modules/
 .next/

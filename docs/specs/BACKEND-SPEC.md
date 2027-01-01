@@ -2,6 +2,7 @@
 
 Parent: [PARENT-SPEC.md](PARENT-SPEC.md). Product: [PRD](../PRD.md).
 Contracts (paths, JSON, statuses, error codes, decisions) live in the parent spec and are not repeated. This file says how to build them.
+Parallel build: [WORKFLOW.md](WORKFLOW.md) splits the files between agents, and wins on file names and interfaces.
 
 ## Build order
 
