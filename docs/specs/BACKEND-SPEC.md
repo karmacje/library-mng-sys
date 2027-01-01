@@ -121,8 +121,9 @@ Stories: US-9. Depends on: nothing.
 - Outer middleware is one pure ASGI class, added with `app.add_middleware`:
   1. Reject a `Content-Length` over `MAX_BODY_BYTES` with `too_large`.
   2. Read the body from `receive`, counting bytes. Stop and reply `too_large` as soon as the count passes the limit. Then replay the buffered body to the app.
-  3. Catch any unhandled exception and reply `internal_error`. Do not register an `Exception` handler: Starlette re-raises after it and the server logs the full traceback.
-  4. Log one line.
+  3. Refuse a body with over 1,000 JSON fields with `invalid_input`: each unknown field costs a whole validation error.
+  4. Catch any unhandled exception and reply `internal_error`. Do not register an `Exception` handler: Starlette re-raises after it and the server logs the full traceback.
+  5. Log one line.
 - Do not use FastAPI's `max_body_size`: its `Content-Length` rejection is plain text, not the envelope. Do not read the limit from a wrapped `receive` either: FastAPI turns that exception into a 400.
 - Handlers:
 
@@ -142,18 +143,18 @@ Stories: US-9. Depends on: nothing.
 
 ### Checklist
 
-- [ ] `/health` returns 200 `{"status":"ok"}` with no settings (`tests/test_health.py::test_health`)
-- [ ] Settings load without secrets; defaults 2 and 25 (`tests/test_health.py::test_settings_need_no_secrets`)
-- [ ] Every code in parent section 5 except the item-only ones maps to its HTTP status and action (`tests/test_errors.py::test_code_table`)
-- [ ] `retry_after_seconds` is present for all 429 codes and absent otherwise (`tests/test_errors.py::test_retry_after`)
-- [ ] Declared oversize body gives 413 envelope `too_large` (`tests/test_errors.py::test_content_length_limit`)
-- [ ] Chunked oversize body with no `Content-Length` gives 413 envelope (`tests/test_errors.py::test_streamed_limit`)
-- [ ] Unknown field gives `invalid_input`; the sent value is not echoed (`tests/test_errors.py::test_unknown_field`)
-- [ ] The error keeps the sent `request_id`, or has a new UUID (`tests/test_errors.py::test_request_id`)
-- [ ] Unknown route gives `not_found` envelope (`tests/test_errors.py::test_unknown_route`)
-- [ ] An exception with secret text gives `internal_error`; the text is in neither reply nor logs (`tests/test_errors.py::test_unhandled_is_sanitized`)
-- [ ] A log line has request ID, code, duration; no token or body text (`tests/test_errors.py::test_log_line`)
-- [ ] `.venv\Scripts\python.exe -m ruff check .` passes
+- [x] `/health` returns 200 `{"status":"ok"}` with no settings (`tests/test_health.py::test_health`)
+- [x] Settings load without secrets; defaults 2 and 25 (`tests/test_health.py::test_settings_need_no_secrets`)
+- [x] Every code in parent section 5 except the item-only ones maps to its HTTP status and action (`tests/test_errors.py::test_code_table`)
+- [x] `retry_after_seconds` is present for all 429 codes and absent otherwise (`tests/test_errors.py::test_retry_after`)
+- [x] Declared oversize body gives 413 envelope `too_large` (`tests/test_errors.py::test_content_length_limit`)
+- [x] Chunked oversize body with no `Content-Length` gives 413 envelope (`tests/test_errors.py::test_streamed_limit`)
+- [x] Unknown field gives `invalid_input`; the sent value is not echoed (`tests/test_errors.py::test_unknown_field`)
+- [x] The error keeps the sent `request_id`, or has a new UUID (`tests/test_errors.py::test_request_id`)
+- [x] Unknown route gives `not_found` envelope (`tests/test_errors.py::test_unknown_route`)
+- [x] An exception with secret text gives `internal_error`; the text is in neither reply nor logs (`tests/test_errors.py::test_unhandled_is_sanitized`)
+- [x] A log line has request ID, code, duration; no token or body text (`tests/test_errors.py::test_log_line`)
+- [x] `.venv\Scripts\python.exe -m ruff check .` passes
 
 ---
 
@@ -270,17 +271,17 @@ Create the user in the Supabase dashboard, disable public sign-up, then run `ins
 
 ### Checklist
 
-- [ ] All migrations apply to an empty database; 3 genres and 11 sub-genres exist (`tests/test_db_schema.py::test_migrations_and_seed`)
-- [ ] RLS is on for every table in `public` (`tests/test_db_schema.py::test_rls_enabled`)
-- [ ] `anon` reads genres but no book, member, cache, usage or request row (`tests/test_db_schema.py::test_anon_access`)
-- [ ] The owner cannot insert, update or delete `books`, `receipts`, `history`, `genres`, `subgenres` directly (`tests/test_db_schema.py::test_no_direct_writes`)
-- [ ] A signed-in non-member reads no books and every definer function raises `42501` (`tests/test_db_schema.py::test_non_member`)
-- [ ] Function execute rights are exactly the table above (`tests/test_db_schema.py::test_function_grants`)
-- [ ] Every `public` function has an empty `search_path` (`tests/test_db_schema.py::test_search_path`)
-- [ ] A second member row for the library is refused (`tests/test_db_schema.py::test_one_owner`)
-- [ ] `book_match` trims, collapses every listed space, ignores case (also `É`), keeps punctuation and accents (`tests/test_db_schema.py::test_book_match`)
-- [ ] Two books with 1,000 random CJK characters per field can be stored; an equal third is refused (`tests/test_db_schema.py::test_long_identity`)
-- [ ] Each database error maps to its API code, with no database text in the reply (`tests/test_db_errors.py::test_mapping`)
+- [x] All migrations apply to an empty database; 3 genres and 11 sub-genres exist (`tests/test_db_schema.py::test_migrations_and_seed`)
+- [x] RLS is on for every table in `public` (`tests/test_db_schema.py::test_rls_enabled`)
+- [x] `anon` reads genres but no book, member, cache, usage or request row (`tests/test_db_schema.py::test_anon_access`)
+- [x] The owner cannot insert, update or delete `books`, `receipts`, `history`, `genres`, `subgenres` directly (`tests/test_db_schema.py::test_no_direct_writes`)
+- [x] A signed-in non-member reads no books and every definer function raises `42501` (`tests/test_db_schema.py::test_non_member`)
+- [x] Function execute rights are exactly the table above (`tests/test_db_schema.py::test_function_grants`)
+- [x] Every `public` function has an empty `search_path` (`tests/test_db_schema.py::test_search_path`)
+- [x] A second member row for the library is refused (`tests/test_db_schema.py::test_one_owner`)
+- [x] `book_match` trims, collapses every listed space, ignores case (also `É`), keeps punctuation and accents (`tests/test_db_schema.py::test_book_match`)
+- [x] Two books with 1,000 random CJK characters per field can be stored; an equal third is refused (`tests/test_db_schema.py::test_long_identity`)
+- [x] Each database error maps to its API code, with no database text in the reply (`tests/test_db_errors.py::test_mapping`)
 - [ ] **(live)** Migrations apply to the real Supabase project; sign-up is off; owner row exists
 - [ ] **(live)** `SupabaseDb` works: owner `list_books`, anon `get_taxonomy`, secret `claim_demo_usage`; publishable key plus anon cannot read books
 
@@ -316,12 +317,12 @@ Never downgrade a bad token to demo. Never log the token or the library's error 
 
 ### Checklist
 
-- [ ] No header is demo (`tests/test_auth.py::test_no_header_is_demo`)
-- [ ] `""`, `Basic x`, `Bearer `, garbage and expired tokens give 401, also on demo-capable endpoints (`tests/test_auth.py::test_bad_token_never_demo`)
-- [ ] A valid non-owner gets 403 (`tests/test_auth.py::test_not_owner`)
-- [ ] Demo on an owner endpoint gets 401 (`tests/test_auth.py::test_owner_only_routes`, one case per owner route)
-- [ ] Auth service unreachable gives `database_unavailable` (`tests/test_auth.py::test_auth_unavailable`)
-- [ ] A token signed with a different key is refused by the real verifier with a local key set (`tests/test_auth.py::test_real_verifier_signature`)
+- [x] No header is demo (`tests/test_auth.py::test_no_header_is_demo`)
+- [x] `""`, `Basic x`, `Bearer `, garbage and expired tokens give 401, also on demo-capable endpoints (`tests/test_auth.py::test_bad_token_never_demo`)
+- [x] A valid non-owner gets 403 (`tests/test_auth.py::test_not_owner`)
+- [x] Demo on an owner endpoint gets 401 (`tests/test_auth.py::test_owner_only_routes`, one case per owner route)
+- [x] Auth service unreachable gives `database_unavailable` (`tests/test_auth.py::test_auth_unavailable`)
+- [x] A token signed with a different key is refused by the real verifier with a local key set (`tests/test_auth.py::test_real_verifier_signature`)
 - [ ] **(live)** A real owner token passes; the same token with one changed character gets 401
 
 ---
@@ -341,6 +342,7 @@ Add `Pillow==13.0.0` to `requirements.txt`.
 | `mime_type` is a string, `data` is a string, no other fields | `invalid_input` |
 | Decoded size over 600 KB | `too_large`, whole request |
 | `mime_type` not JPEG, PNG or WebP; bad base64; Pillow cannot load it; format differs from `mime_type`; a side over 4096 px (check the size before decoding pixels) | That item: `error`, `invalid_input` |
+| A JPEG with over 30 scans (Pillow decodes the whole image once per scan) | That item: `error`, `invalid_input` |
 
 Items that fail are not sent to Gemini. The rest are.
 
@@ -413,23 +415,23 @@ An `error` item has blank text, zero confidences and `error`.
 
 ### Checklist
 
-- [ ] Valid reply: parent reply shape, items in input order, usage summed (`tests/test_extract.py::test_happy_path`)
-- [ ] Missing author and publisher stay blank and do not force review (`tests/test_extract.py::test_blank_optional_fields`)
-- [ ] 0.75 is `ready`; below it, or a blank title, is `needs_attention` (`tests/test_extract.py::test_thresholds`)
-- [ ] `non_book` and `unreadable` have blank text (`tests/test_extract.py::test_non_book_unreadable`)
-- [ ] Missing, repeated, unknown and malformed rows: each input ID exactly once, only the bad ones `error` (`tests/test_extract.py::test_reply_ids`)
-- [ ] Owner 7 and demo 6 give `batch_full`; bad or repeated IDs give `invalid_input`; no AI call (`tests/test_extract.py::test_request_limits`)
-- [ ] Bad base64, truncated image, wrong type: only that item is `invalid_input` and is not sent (`tests/test_extract.py::test_bad_item_isolated`)
-- [ ] A cover over 600 KB gives `too_large` (`tests/test_extract.py::test_cover_too_large`)
-- [ ] A timeout then success makes 2 calls; two timeouts give 504 `timeout`; 5xx twice gives 503 (`tests/test_pipeline.py::test_single_retry`)
-- [ ] 429 makes 1 call; per-day gives `quota_exhausted`, other gives `rate_limited` with the parsed delay; no details gives 60 (`tests/test_pipeline.py::test_429`)
-- [ ] Cut-off makes 3 calls with the right caps; a single item cut off becomes `invalid_model_reply` (`tests/test_pipeline.py::test_split`)
-- [ ] Retry then cut-off does not split; a cut-off half is not split again (`tests/test_pipeline.py::test_one_recovery_only`)
-- [ ] One half fails: the other half's results are returned (`tests/test_pipeline.py::test_half_failure`)
-- [ ] Blocked prompt and `SAFETY` give `refused` items (`tests/test_pipeline.py::test_refused`)
-- [ ] Missing key or bad model name gives `not_configured`; 401/403 gives `auth_rejected` (`tests/test_gemini.py::test_setup_errors`)
-- [ ] Against a local fake server, the SDK sends the schema, token cap, media resolution, minimal thinking, makes one attempt, and a slow reply raises a timeout (`tests/test_gemini.py::test_sdk_request`)
-- [ ] SDK error text is in neither reply nor log (`tests/test_gemini.py::test_no_leak`)
+- [x] Valid reply: parent reply shape, items in input order, usage summed (`tests/test_extract.py::test_happy_path`)
+- [x] Missing author and publisher stay blank and do not force review (`tests/test_extract.py::test_blank_optional_fields`)
+- [x] 0.75 is `ready`; below it, or a blank title, is `needs_attention` (`tests/test_extract.py::test_thresholds`)
+- [x] `non_book` and `unreadable` have blank text (`tests/test_extract.py::test_non_book_unreadable`)
+- [x] Missing, repeated, unknown and malformed rows: each input ID exactly once, only the bad ones `error` (`tests/test_extract.py::test_reply_ids`)
+- [x] Owner 7 and demo 6 give `batch_full`; bad or repeated IDs give `invalid_input`; no AI call (`tests/test_extract.py::test_request_limits`)
+- [x] Bad base64, truncated image, wrong type: only that item is `invalid_input` and is not sent (`tests/test_extract.py::test_bad_item_isolated`)
+- [x] A cover over 600 KB gives `too_large` (`tests/test_extract.py::test_cover_too_large`)
+- [x] A timeout then success makes 2 calls; two timeouts give 504 `timeout`; 5xx twice gives 503 (`tests/test_pipeline.py::test_single_retry`)
+- [x] 429 makes 1 call; per-day gives `quota_exhausted`, other gives `rate_limited` with the parsed delay; no details gives 60 (`tests/test_pipeline.py::test_429`)
+- [x] Cut-off makes 3 calls with the right caps; a single item cut off becomes `invalid_model_reply` (`tests/test_pipeline.py::test_split`)
+- [x] Retry then cut-off does not split; a cut-off half is not split again (`tests/test_pipeline.py::test_one_recovery_only`)
+- [x] One half fails: the other half's results are returned (`tests/test_pipeline.py::test_half_failure`)
+- [x] Blocked prompt and `SAFETY` give `refused` items (`tests/test_pipeline.py::test_refused`)
+- [x] Missing key or bad model name gives `not_configured`; 401/403 gives `auth_rejected` (`tests/test_gemini.py::test_setup_errors`)
+- [x] Against a local fake server, the SDK sends the schema, token cap, media resolution, minimal thinking, makes one attempt, and a slow reply raises a timeout (`tests/test_gemini.py::test_sdk_request`)
+- [x] SDK error text is in neither reply nor log (`tests/test_gemini.py::test_no_leak`)
 - [ ] **(live)** One real cover is read through the real API; the config is accepted; note `prompt_token_count` per image (medium is documented as 560)
 - [ ] **(live)** A labelled cover set reads as well at medium resolution as at high
 
@@ -457,18 +459,18 @@ Stories: US-3, US-4, US-5, US-10. Depends on: BE-4.
 
 ### Checklist
 
-- [ ] Reply shape, every ID once, `genre_id` is the sub-genre's parent (`tests/test_classify.py::test_happy_path`)
-- [ ] An ID outside the list gives `invalid_model_reply` with null IDs (`tests/test_classify.py::test_invalid_genre`)
-- [ ] Below 0.75 is `needs_attention` (`tests/test_classify.py::test_low_confidence`)
-- [ ] A Catalog match keeps the Book's genre and is not sent; Catalog wins over batch (`tests/test_classify.py::test_catalog_duplicate`)
-- [ ] A batch duplicate copies the first item, including an error, and is not sent (`tests/test_classify.py::test_batch_duplicate`)
-- [ ] Blank titles are never duplicates (`tests/test_classify.py::test_blank_title`)
-- [ ] All Catalog matches: no AI call, zero usage (`tests/test_classify.py::test_all_catalog`)
-- [ ] Demo reads no book and gets only batch matches (`tests/test_classify.py::test_demo_batch_only`)
-- [ ] Owner 31 and demo 6 give `batch_full` (`tests/test_classify.py::test_request_limits`)
-- [ ] 30 items use one call with cap 4500 (`tests/test_classify.py::test_cap`)
-- [ ] Book text holding instructions is sent only inside the JSON data, not the system instruction (`tests/test_classify.py::test_text_is_data`)
-- [ ] Python and SQL matching agree on every listed whitespace character and on accents and punctuation (`tests/test_classify.py::test_match_parity`)
+- [x] Reply shape, every ID once, `genre_id` is the sub-genre's parent (`tests/test_classify.py::test_happy_path`)
+- [x] An ID outside the list gives `invalid_model_reply` with null IDs (`tests/test_classify.py::test_invalid_genre`)
+- [x] Below 0.75 is `needs_attention` (`tests/test_classify.py::test_low_confidence`)
+- [x] A Catalog match keeps the Book's genre and is not sent; Catalog wins over batch (`tests/test_classify.py::test_catalog_duplicate`)
+- [x] A batch duplicate copies the first item, including an error, and is not sent (`tests/test_classify.py::test_batch_duplicate`)
+- [x] Blank titles are never duplicates (`tests/test_classify.py::test_blank_title`)
+- [x] All Catalog matches: no AI call, zero usage (`tests/test_classify.py::test_all_catalog`)
+- [x] Demo reads no book and gets only batch matches (`tests/test_classify.py::test_demo_batch_only`)
+- [x] Owner 31 and demo 6 give `batch_full` (`tests/test_classify.py::test_request_limits`)
+- [x] 30 items use one call with cap 4500 (`tests/test_classify.py::test_cap`)
+- [x] Book text holding instructions is sent only inside the JSON data, not the system instruction (`tests/test_classify.py::test_text_is_data`)
+- [x] Python and SQL matching agree on every listed whitespace character and on accents and punctuation (`tests/test_classify.py::test_match_parity`)
 - [ ] **(live)** Real classification of a few books gives sensible genres
 
 ---
@@ -507,19 +509,19 @@ Stories: US-3, US-11. Depends on: BE-4, BE-5. Tables and grants: BE-3.
 
 ### Checklist
 
-- [ ] The same request twice: one AI call, identical reply (`tests/test_requests.py::test_replay`)
-- [ ] Same ID, other payload: `invalid_input` (`tests/test_requests.py::test_mismatch`)
-- [ ] In flight: `rate_limited` with `retry_after_seconds` 5 (`tests/test_requests.py::test_in_flight`)
-- [ ] A claim older than 150 s is taken over; the old token cannot complete or release it (`tests/test_requests.py::test_stale_takeover`)
-- [ ] After a failed request the same ID works again (`tests/test_requests.py::test_failure_releases`)
-- [ ] Ten connections claiming one ID: exactly one `claimed` (`tests/test_requests.py::test_concurrent_claim`)
-- [ ] Rows older than 24 hours are gone (`tests/test_requests.py::test_expiry`)
-- [ ] Identical image or book text is answered from cache with zero usage (`tests/test_cache.py::test_hit`)
-- [ ] Changing model, prompt version or genre list misses (`tests/test_cache.py::test_key_parts`)
-- [ ] `skip_cache` calls the AI and overwrites the entry (`tests/test_cache.py::test_skip_cache`)
-- [ ] `error`, `unreadable`, `non_book` are not cached (`tests/test_cache.py::test_only_success_cached`)
-- [ ] An expired row is a miss (`tests/test_cache.py::test_expired`)
-- [ ] A failing cache still returns the AI result (`tests/test_cache.py::test_cache_failure`)
+- [x] The same request twice: one AI call, identical reply (`tests/test_requests.py::test_replay`)
+- [x] Same ID, other payload: `invalid_input` (`tests/test_requests.py::test_mismatch`)
+- [x] In flight: `rate_limited` with `retry_after_seconds` 5 (`tests/test_requests.py::test_in_flight`)
+- [x] A claim older than 150 s is taken over; the old token cannot complete or release it (`tests/test_requests.py::test_stale_takeover`)
+- [x] After a failed request the same ID works again (`tests/test_requests.py::test_failure_releases`)
+- [x] Ten connections claiming one ID: exactly one `claimed` (`tests/test_requests.py::test_concurrent_claim`)
+- [x] Rows older than 24 hours are gone (`tests/test_requests.py::test_expiry`)
+- [x] Identical image or book text is answered from cache with zero usage (`tests/test_cache.py::test_hit`)
+- [x] Changing model, prompt version or genre list misses (`tests/test_cache.py::test_key_parts`)
+- [x] `skip_cache` calls the AI and overwrites the entry (`tests/test_cache.py::test_skip_cache`)
+- [x] `error`, `unreadable`, `non_book` are not cached (`tests/test_cache.py::test_only_success_cached`)
+- [x] An expired row is a miss (`tests/test_cache.py::test_expired`)
+- [x] A failing cache still returns the AI result (`tests/test_cache.py::test_cache_failure`)
 
 ---
 
@@ -532,6 +534,7 @@ Stories: US-10, US-11. Depends on: BE-10.
 - `visitor_hash(request)`: HMAC-SHA256 of the client IP with `DEMO_IP_SALT`, hex.
   - On Vercel (`VERCEL` is set): first value of `x-vercel-forwarded-for`.
   - Else: `request.client.host`.
+  - An IPv6 address counts as its /64, which is one home connection.
   - No salt or no IP: `not_configured`, before any claim.
 - Vercel [overwrites client-sent IP headers](https://vercel.com/docs/headers/request-headers), so a visitor cannot choose the value. It [forwards the visitor's IP through rewrites](https://vercel.com/docs/routing/rewrites), but the docs do not say what a second Vercel project receives: see the live check. If it receives the proxy's IP, all visitors share one bucket (demo gets stricter, not looser).
 - Never store or log the IP.
@@ -549,17 +552,17 @@ Stories: US-10, US-11. Depends on: BE-10.
 
 ### Checklist
 
-- [ ] The third batch of a visitor is refused per endpoint; `extract` and `classify` count apart (`tests/test_demo.py::test_visitor_cap`)
-- [ ] The 26th batch of the day is refused and the refused visitor's count is unchanged (`tests/test_demo.py::test_total_cap_rollback`)
-- [ ] Twenty connections at once never exceed either cap, with no deadlock (`tests/test_demo.py::test_concurrent_claims`)
-- [ ] A new UTC day starts at 0 (`tests/test_demo.py::test_new_day`)
-- [ ] Counter failure gives `database_unavailable` and no AI call (`tests/test_demo.py::test_fail_closed`)
-- [ ] No salt gives `not_configured`; owner still works (`tests/test_demo.py::test_no_salt`)
-- [ ] Invalid body or 6 items does not count (`tests/test_demo.py::test_invalid_not_counted`)
-- [ ] A refused claim leaves no `ai_requests` row (`tests/test_demo.py::test_refusal_releases_request`)
-- [ ] A replay does not count again (`tests/test_demo.py::test_replay_not_counted`)
-- [ ] With `VERCEL` set the header is used; without it a sent header is ignored; no IP is stored or logged (`tests/test_demo.py::test_client_ip`)
-- [ ] Demo leaves `books`, `receipts`, `history`, `ai_result_cache` empty and unread (`tests/test_demo.py::test_no_catalog_or_cache`)
+- [x] The third batch of a visitor is refused per endpoint; `extract` and `classify` count apart (`tests/test_demo.py::test_visitor_cap`)
+- [x] The 26th batch of the day is refused and the refused visitor's count is unchanged (`tests/test_demo.py::test_total_cap_rollback`)
+- [x] Twenty connections at once never exceed either cap, with no deadlock (`tests/test_demo.py::test_concurrent_claims`)
+- [x] A new UTC day starts at 0 (`tests/test_demo.py::test_new_day`)
+- [x] Counter failure gives `database_unavailable` and no AI call (`tests/test_demo.py::test_fail_closed`)
+- [x] No salt gives `not_configured`; owner still works (`tests/test_demo.py::test_no_salt`)
+- [x] Invalid body or 6 items does not count (`tests/test_demo.py::test_invalid_not_counted`)
+- [x] A refused claim leaves no `ai_requests` row (`tests/test_demo.py::test_refusal_releases_request`)
+- [x] A replay does not count again (`tests/test_demo.py::test_replay_not_counted`)
+- [x] With `VERCEL` set the header is used; without it a sent header is ignored; no IP is stored or logged (`tests/test_demo.py::test_client_ip`)
+- [x] Demo leaves `books`, `receipts`, `history`, `ai_result_cache` empty and unread (`tests/test_demo.py::test_no_catalog_or_cache`)
 - [ ] **(live)** Through the frontend rewrite, two networks give two different `visitor` values; a forged `x-forwarded-for` or `x-vercel-forwarded-for` changes nothing, through the rewrite and direct
 
 ---
@@ -589,14 +592,14 @@ Reply and errors as in the parent. `duplicate` is 409 with `error.items`.
 
 ### Checklist
 
-- [ ] New books are created and the reply lists each receipt (`tests/test_save.py::test_created`)
-- [ ] Saving the same request again changes no copies and says `already_saved` (`tests/test_save.py::test_retry`)
-- [ ] `add_copy` adds `copies` and keeps the genre; a vanished match creates a Book (`tests/test_save.py::test_add_copy`)
-- [ ] Undecided duplicates (Catalog and in-batch) give 409 listing all of them; nothing is saved (`tests/test_save.py::test_undecided_duplicate`)
-- [ ] A missing sub-genre gives `not_found` and saves nothing (`tests/test_save.py::test_all_or_nothing`)
-- [ ] Blank title, copies 0, repeated receipt, 31 rows are refused (`tests/test_save.py::test_validation`)
-- [ ] Concurrent same receipt saves once; concurrent different receipts for one book with `add_copy` lose no copy (`tests/test_save.py::test_concurrent`)
-- [ ] A save waiting on a genre deletion fails with `not_found` (`tests/test_save.py::test_save_vs_genre_delete`)
+- [x] New books are created and the reply lists each receipt (`tests/test_save.py::test_created`)
+- [x] Saving the same request again changes no copies and says `already_saved` (`tests/test_save.py::test_retry`)
+- [x] `add_copy` adds `copies` and keeps the genre; a vanished match creates a Book (`tests/test_save.py::test_add_copy`)
+- [x] Undecided duplicates (Catalog and in-batch) give 409 listing all of them; nothing is saved (`tests/test_save.py::test_undecided_duplicate`)
+- [x] A missing sub-genre gives `not_found` and saves nothing (`tests/test_save.py::test_all_or_nothing`)
+- [x] Blank title, copies 0, repeated receipt, 31 rows are refused (`tests/test_save.py::test_validation`)
+- [x] Concurrent same receipt saves once; concurrent different receipts for one book with `add_copy` lose no copy (`tests/test_save.py::test_concurrent`)
+- [x] A save waiting on a genre deletion fails with `not_found` (`tests/test_save.py::test_save_vs_genre_delete`)
 
 ---
 
@@ -616,13 +619,13 @@ Stories: US-7. Depends on: BE-6. All owner only.
 
 ### Checklist
 
-- [ ] Search is case-blind and literal; filters combine (`tests/test_catalog.py::test_filters`)
-- [ ] 24 per page, `total`, `pages`, clamping, both sorts (`tests/test_catalog.py::test_paging_sort`)
-- [ ] Export starts with BOM, is quoted, CRLF, exact header, same filters (`tests/test_catalog.py::test_csv_format`)
-- [ ] `=`, `+`, `-`, `@`, tab, CR, and `"  =1"` are neutralised (`tests/test_catalog.py::test_csv_formulas`)
-- [ ] Export returns all of 1,500 rows (`tests/test_catalog.py::test_csv_all_rows`)
-- [ ] PATCH changes fields and genre; equal to another Book gives 409; case-only change of itself is allowed (`tests/test_catalog.py::test_edit`)
-- [ ] DELETE gives 204, then 404; a retried save does not recreate the Book (`tests/test_catalog.py::test_delete`)
+- [x] Search is case-blind and literal; filters combine (`tests/test_catalog.py::test_filters`)
+- [x] 24 per page, `total`, `pages`, clamping, both sorts (`tests/test_catalog.py::test_paging_sort`)
+- [x] Export starts with BOM, is quoted, CRLF, exact header, same filters (`tests/test_catalog.py::test_csv_format`)
+- [x] `=`, `+`, `-`, `@`, tab, CR, and `"  =1"` are neutralised (`tests/test_catalog.py::test_csv_formulas`)
+- [x] Export returns all of 1,500 rows (`tests/test_catalog.py::test_csv_all_rows`)
+- [x] PATCH changes fields and genre; equal to another Book gives 409; case-only change of itself is allowed (`tests/test_catalog.py::test_edit`)
+- [x] DELETE gives 204, then 404; a retried save does not recreate the Book (`tests/test_catalog.py::test_delete`)
 - [ ] **(live)** Export over PostgREST returns more than 1,000 rows
 - [ ] **(live)** The CSV opens in Excel with accents intact and no formula run
 
@@ -651,13 +654,13 @@ Name clashes (case and outer spaces ignored) come from the unique indexes: `inva
 
 ### Checklist
 
-- [ ] Demo and owner read the list in display order; a bad token gets 401 (`tests/test_taxonomy.py::test_read`)
-- [ ] Demo cannot POST (`tests/test_taxonomy.py::test_owner_only`)
-- [ ] Add, rename and move work for genres and sub-genres (`tests/test_taxonomy.py::test_changes`)
-- [ ] Duplicate names are refused (`tests/test_taxonomy.py::test_duplicate_name`)
-- [ ] Deleting a used one without target gives `genre_in_use` and changes nothing (`tests/test_taxonomy.py::test_in_use`)
-- [ ] With a target, books move, copies unchanged, no book is left without a genre (`tests/test_taxonomy.py::test_move_and_delete`)
-- [ ] Last sub-genre, last genre and a target inside the deleted genre are refused (`tests/test_taxonomy.py::test_keep_rules`)
+- [x] Demo and owner read the list in display order; a bad token gets 401 (`tests/test_taxonomy.py::test_read`)
+- [x] Demo cannot POST (`tests/test_taxonomy.py::test_owner_only`)
+- [x] Add, rename and move work for genres and sub-genres (`tests/test_taxonomy.py::test_changes`)
+- [x] Duplicate names are refused (`tests/test_taxonomy.py::test_duplicate_name`)
+- [x] Deleting a used one without target gives `genre_in_use` and changes nothing (`tests/test_taxonomy.py::test_in_use`)
+- [x] With a target, books move, copies unchanged, no book is left without a genre (`tests/test_taxonomy.py::test_move_and_delete`)
+- [x] Last sub-genre, last genre and a target inside the deleted genre are refused (`tests/test_taxonomy.py::test_keep_rules`)
 
 ---
 
