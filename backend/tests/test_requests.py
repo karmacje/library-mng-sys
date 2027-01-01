@@ -1,6 +1,8 @@
 from concurrent.futures import ThreadPoolExecutor
+from threading import Barrier
 from uuid import uuid4
 
+import psycopg
 import pytest
 from fastapi import Request
 
@@ -143,15 +145,26 @@ def test_replay_skips_demo_claim(once, monkeypatch):
 
 
 def test_concurrent_claim(db_url, admin):
+    """Ten open connections claim at the same moment, for a new ID and for stale ones."""
     request_id = str(uuid4())
+    barrier = Barrier(10)
 
-    def states(_):
-        return claim(pg.PgDb(db_url, None), request_id)["state"]
+    def state(conn):
+        query = "select claim_ai_request('owner:x', 'extract', %s, 'h') ->> 'state'"
+        with conn.transaction():
+            conn.execute("set local role service_role")
+            barrier.wait(10)
+            return conn.execute(query, (request_id,)).fetchone()[0]
 
-    with ThreadPoolExecutor(10) as pool:
-        assert sorted(pool.map(states, range(10))) == ["claimed"] + ["in_flight"] * 9
-        age(admin, "151 seconds")
-        assert sorted(pool.map(states, range(10))) == ["claimed"] + ["in_flight"] * 9
+    connections = [psycopg.connect(db_url, autocommit=True) for _ in range(10)]
+    try:
+        with ThreadPoolExecutor(10) as pool:
+            for _ in range(20):
+                assert sorted(pool.map(state, connections)) == ["claimed"] + ["in_flight"] * 9
+                age(admin, "151 seconds")
+    finally:
+        for conn in connections:
+            conn.close()
 
 
 def test_expiry(owner_db, admin):

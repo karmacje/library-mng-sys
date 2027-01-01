@@ -7,7 +7,7 @@ declare
   found_row public.ai_requests;
   new_token uuid;
 begin
-  -- skip locked: cleaning up never waits for, or deadlocks with, another claim.
+  -- skip locked: cleaning up does not wait for other claims.
   delete from public.ai_requests where (caller, endpoint, request_id) in (
     select r.caller, r.endpoint, r.request_id from public.ai_requests r
     where r.claimed_at < now() - interval '24 hours'
