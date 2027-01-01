@@ -156,7 +156,7 @@ export async function startDemo(page: Page) {
 /**
  * Stores a batch for the mode chosen with `signIn` or `startDemo`. Then open `/scan`.
  * Make it with `newBatch()` and `newRow()` of `lib/batch.ts`. Photos go to the rows in order; a row without
- * one gets a small photo with its title.
+ * one gets a small photo with its title. A `next` batch is only read beside a `current` one: store both.
  */
 export async function seedBatch(page: Page, batch: Batch, photos: Photo[] = [], slot: "current" | "next" = "current") {
   await openBlank(page);
@@ -273,6 +273,7 @@ type Failure = { status?: number; message?: string; retry_after_seconds?: number
 /**
  * Answers `url`, such as `**\/api/taxonomy`, with the error envelope of the backend, and expects the line that
  * the browser then writes to the console. `times`: how often, before the real backend answers again.
+ * The owner's `unauthenticated` is asked for a second time with a new token, so it needs `times: 2` to be seen.
  */
 export async function failApi(page: Page, url: string, code: string, { status, times, ...more }: Failure = {}) {
   const wait = [429].includes(STATUS[code]) ? { retry_after_seconds: 60 } : {};
@@ -287,9 +288,9 @@ export const alerts = (page: Page) => page.locator('[role="alert"]:not(#__next-r
 
 /** Nothing is wider than the screen. */
 export async function expectNoSidewaysScroll(page: Page) {
-  const size = () => page.evaluate(() => [document.documentElement.scrollWidth, innerWidth]);
-  const [content, screen] = await size();
-  expect(content, "the page is wider than the screen").toBeLessThanOrEqual(screen);
+  // Not `innerWidth`: on a phone it grows with a page that is too wide.
+  const content = await page.evaluate(() => document.documentElement.scrollWidth);
+  expect(content, "the page is wider than the screen").toBeLessThanOrEqual(page.viewportSize()!.width);
 }
 
 /** No axe errors on the page as it is now. */

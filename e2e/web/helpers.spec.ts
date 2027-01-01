@@ -1,6 +1,7 @@
 // The helpers that every browser test builds on, and the working parts of the shared code.
 import { newBatch, newRow } from "../../lib/batch";
 import { DB_NAME } from "../../lib/drafts";
+import { DEMO_KEY, SESSION_KEY } from "../../lib/session";
 import { aiCalls, allowConsole, expect, OWNER_ID, queueAi, seedBatch, signIn, startDemo, test, testBoth } from "./helpers";
 
 const read = (page: import("@playwright/test").Page, store: string, key: string[]) =>
@@ -45,6 +46,33 @@ test("a stored batch is loaded, loses a genre that is gone, and is stored again"
   const stored = () => read(page, "batches", [key, "current"]);
   await expect.poll(async () => (await stored()).rows[0]).toMatchObject({ subgenreId: null, check: ["genre"] });
   expect(await stored()).toMatchObject({ id: batch.id, phase: "review", rows: [{ title: "First" }, batch.rows[1]] });
+});
+
+test("an old session: kept without a connection, and never turned into demo when it has ended", async ({ page }) => {
+  await signIn(page);
+  await page.goto("/scan");
+  await page.evaluate((key) => localStorage.setItem(key, "demo"), DEMO_KEY);
+  await page.reload();
+  await expect.poll(() => page.evaluate((key) => localStorage.getItem(key), DEMO_KEY)).toBeNull();
+
+  const expire = () =>
+    page.evaluate((key) => {
+      const session = JSON.parse(localStorage.getItem(key)!);
+      localStorage.setItem(key, JSON.stringify({ ...session, expires_at: 1 }));
+    }, SESSION_KEY);
+  allowConsole(page, /auth\/v1/);
+  await page.route("**/auth/v1/**", (route) => route.abort());
+  await expire();
+  await page.reload();
+  await expect(page.getByRole("link", { name: "Genres" })).toBeVisible();
+
+  const sent: string[] = [];
+  page.on("request", (request) => request.url().includes("/api/") && sent.push(request.url()));
+  const json = { code: 400, error_code: "refresh_token_not_found", msg: "Invalid Refresh Token" };
+  await page.route("**/auth/v1/**", (route) => route.fulfill({ status: 400, json }));
+  await page.reload();
+  await expect(page).toHaveURL("/");
+  expect(sent).toEqual([]);
 });
 
 test("photos have the right size, type and direction", async ({ page, photo }) => {
