@@ -156,14 +156,14 @@ Stories: US-2, US-9. Depends on: the backend.
 
 ### Checklist
 
-- [ ] `/api/taxonomy` answers through the rewrite (`e2e/web/skeleton.spec.ts::rewrite reaches the backend`)
-- [ ] A body just under 4 MB passes the rewrite, and a reply that takes 35 seconds is not cut off. `e2e_server.py` gets a slow test route under `/api/` for this (`e2e/web/skeleton.spec.ts::rewrite carries large and slow requests`)
-- [ ] The four headers are on every page (`e2e/web/skeleton.spec.ts::security headers`)
-- [ ] `/scan`, `/catalog` and `/genres` with no mode go to `/` (`e2e/web/skeleton.spec.ts::no mode goes to the welcome page`)
-- [ ] No sideways scrolling at 360 px, and the menu works **(phone)** (`e2e/web/skeleton.spec.ts::menu and width`)
-- [ ] A build made with marker values in `GEMINI_API_KEY`, `SUPABASE_SECRET_KEY` and `DEMO_IP_SALT` has neither those names nor the markers in its browser files (`e2e/web/skeleton.spec.ts::no secrets in the bundle`)
-- [ ] The existing `api` tests still pass from the new place (`pnpm e2e --project=api`)
-- [ ] `pnpm check` passes
+- [x] `/api/taxonomy` answers through the rewrite (`e2e/web/skeleton.spec.ts::rewrite reaches the backend`)
+- [x] A body just under 4 MB passes the rewrite, and a reply that takes 35 seconds is not cut off. `e2e_server.py` gets a slow test route under `/api/` for this (`e2e/web/skeleton.spec.ts::rewrite carries large and slow requests`)
+- [x] The four headers are on every page (`e2e/web/skeleton.spec.ts::security headers`)
+- [x] `/scan`, `/catalog` and `/genres` with no mode go to `/` (`e2e/web/skeleton.spec.ts::no mode goes to the welcome page`)
+- [x] No sideways scrolling at 360 px, and the menu works **(phone)** (`e2e/web/skeleton.spec.ts::menu and width`)
+- [x] A build made with marker values in `GEMINI_API_KEY`, `SUPABASE_SECRET_KEY` and `DEMO_IP_SALT` has neither those names nor the markers in its browser files (`e2e/web/skeleton.spec.ts::no secrets in the bundle`)
+- [x] The existing `api` tests still pass from the new place (`pnpm e2e --project=api`)
+- [x] `pnpm check` passes
 - [ ] **(live)** Both Vercel projects build, and the page reaches the backend through the public link
 
 ---
@@ -214,13 +214,13 @@ apiFile(path: string): Promise<Blob>
 
 ### Checklist
 
-- [ ] Every code of parent section 5, and the two browser codes, has words and a button rule (`tests/errors.test.ts::every code is covered`)
-- [ ] Owner sends the token, demo sends none, even with an old session stored (`tests/api.test.ts::sign-in header per mode`)
-- [ ] Owner without a token throws and sends nothing (`tests/api.test.ts::owner never falls back to demo`)
-- [ ] A 401 refreshes once and repeats once, then stops (`tests/api.test.ts::one refresh`)
-- [ ] An HTML 502, a plain 413, a 504 and no network give the right codes (`tests/api.test.ts::replies without an envelope`)
-- [ ] `retry_after_seconds` is shown as minutes or a clock time (`tests/errors.test.ts::waiting time in words`)
-- [ ] An error is announced, stays, and its button works **(phone)** (`e2e/web/errors.spec.ts::notice stays until handled`)
+- [x] Every code of parent section 5, and the two browser codes, has words and a button rule (`tests/errors.test.ts::every code is covered`)
+- [x] Owner sends the token, demo sends none, even with an old session stored (`tests/api.test.ts::sign-in header per mode`)
+- [x] Owner without a token throws and sends nothing (`tests/api.test.ts::owner never falls back to demo`)
+- [x] A 401 refreshes once and repeats once, then stops (`tests/api.test.ts::one refresh`)
+- [x] An HTML 502, a plain 413, a 504 and no network give the right codes (`tests/api.test.ts::replies without an envelope`)
+- [x] `retry_after_seconds` is shown as minutes or a clock time (`tests/errors.test.ts::waiting time in words`)
+- [x] An error is announced, stays, and its button works **(phone)** (`e2e/web/errors.spec.ts::notice stays until handled`)
 
 ---
 
