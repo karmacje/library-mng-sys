@@ -102,7 +102,6 @@ def test_concurrent_claims(admin, anon_db, settings):
         "insert into demo_usage select current_date - 30, 'extract', n::text, 1"
         " from generate_series(1, 200) n"
     )
-    settings.demo_visitor_daily_cap, settings.demo_total_daily_cap = 3, 10
 
     def results(ips):
         with ThreadPoolExecutor(20) as pool:
@@ -110,17 +109,26 @@ def test_concurrent_claims(admin, anon_db, settings):
                 pool.map(lambda ip: code(demo.claim, anon_db, settings, visit(ip), "extract"), ips)
             )
 
-    one = results(["203.0.113.1"] * 20)
-    assert (one.count("ok"), one.count("demo_limit_reached")) == (3, 17)
+    settings.demo_visitor_daily_cap, settings.demo_total_daily_cap = 3, 1000
+    for n in range(10):  # A race does not show in every burst.
+        one = results([f"203.0.113.{n}"] * 20)
+        assert (one.count("ok"), one.count("demo_limit_reached")) == (3, 17)
+
+    admin.execute("delete from demo_usage")
+    settings.demo_total_daily_cap = 7
     many = results([f"198.51.100.{n % 5}" for n in range(20)])
     assert (many.count("ok"), many.count("demo_limit_reached")) == (7, 13)
 
     after = counts(admin)
-    assert after.pop(("extract", "")) == 10
-    assert sum(after.values()) == 10 and max(after.values()) <= 3
+    assert after.pop(("extract", "")) == 7
+    assert sum(after.values()) == 7 and max(after.values()) <= 3
 
 
-def test_new_day(admin, anon_db, settings):
+# At any hour, at least one of these zones has another date than UTC.
+@pytest.mark.parametrize("zone", ["Pacific/Kiritimati", "Pacific/Pago_Pago"])
+def test_new_day(admin, anon_db, settings, zone):
+    admin.execute(f"alter database {admin.info.dbname} set timezone to '{zone}'")
+
     def claims(n):
         return [code(demo.claim, anon_db, settings, visit(), "extract") for _ in range(n)]
 
