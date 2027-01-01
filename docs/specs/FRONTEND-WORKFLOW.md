@@ -84,6 +84,39 @@ Build against these from the start, even while the other side is still a stub.
 - **Save** (`lib/save.ts`): `saveRows(rows)` returns the result per receipt or throws an `ApiError`. FE-9 adds the demo version with the same signature.
 - **Catalog** (`lib/catalog-source.ts`): the spec's `CatalogSource`, and `useCatalogSource()`, which picks by mode. FE-9 puts the demo version in `lib/demo-catalog.ts`.
 
+## What stage 1 left behind
+
+The choices made where the specs leave room. Imports start with `@/`, as in `@/lib/batch`.
+
+| File | Gives |
+|---|---|
+| `components/capture/capture.tsx`, `components/scan/scan.tsx`, `components/review/review.tsx`, `components/demo/demo-notice.tsx` | `Capture`, `Scan`, `Review`, `DemoNotice`. No props. The scan page shows the first three once the stored batch has been read, and only `Capture` when the batch is `locked` |
+| `components/catalog/catalog.tsx`, `components/genres/genre-editor.tsx` | `Catalog`, `GenreEditor`. No props |
+| `components/auth/sign-in.tsx` | `SignIn({ open, onClose, onDone })`, a `Dialog`. `onDone`: the owner is signed in and confirmed |
+| `components/auth/account-button.tsx` | `AccountButton`. Looks like the links beside it with `menuItem` of `components/ui/menu-item.ts` |
+| `components/ui/` | `Button`: when `onClick` returns a promise, it is disabled until that ends. `Dialog({ open, onClose, title })`. `Notice({ tone, button, onClose })`. `ErrorNotice({ error, onAction, onClose })`. `Field({ label, hint, check, error })` around one input. `Icon` |
+| `lib/messages.tsx` | `useMessages()`: `showError(error, onAction)` and `showInfo(text)` put one message at the top of the page. `onAction` is what **Try again** does |
+| `lib/errors.ts` | `ApiError`, and `explain(error, { mode, batchKept })` for its words |
+| `lib/api.ts` | `api(path, { body })` posts. Paths are written in full: `/api/books`. A request stopped with `signal` throws the signal's reason, not an `ApiError` |
+| `lib/session.tsx` | A store of the module, not a provider, so that `/`, every screen and `lib/api.ts` see the same one. Also `startDemo()` and `supabase`, which is null without its two variables. A session that ends by itself leaves the mode `owner`, without a token |
+| `lib/taxonomy.tsx` | `genres` is null until the list has been loaded. `reload()` throws an `ApiError` |
+| `lib/batch.ts` | `newBatch()`, `newRow(values)`. The actions `load`, `add`, `clear`, `genres`. Rows of an unfinished save are left alone when a genre is deleted; they are looked at again when the phase changes |
+| `lib/batch-scan.ts`, `lib/batch-review.ts` | `ScanAction` and `ReviewAction` are `never`: add your own, named `scan/…` and `review/…` |
+| `lib/use-batch.tsx` | Also `ready`. `dispatch` counts at once, so `dispatch(x); await stored()` stores `x`. `clear()` deletes `current`, and `clear({ all: true })` both batches, for signing out. `locked` is always false until FE-3 builds it |
+| `lib/scan.ts` | `extract(job, [{ id, photo }], { onWait, signal })`, `classify(job, items, { onWait, signal })` |
+| `lib/save.ts` | `saveRows(rows: Row[])` |
+| `lib/catalog-source.ts` | `list(filter, signal)`, so that a newer search can stop the older one |
+
+For the browser tests, in `e2e/web/helpers.ts`:
+
+- `testBoth(title, body)` runs a **(phone)** item at 1280 px and at 390 px.
+- `photo` is a fixture: `test("…", async ({ page, photo }) => …)`. It can also make noise, a transparent PNG and a turned phone photo.
+- `signIn`, `startDemo` and `seedBatch` leave the page empty. Open the screen afterwards with `page.goto`.
+- `queueAi(request, …entries)` and `aiCalls(request)` steer and count the fake Gemini. An entry can also hold `retry_after_seconds`. Results of equal photos or equal text are cached for the owner, and a cached one is not a call.
+- `failApi(page, url, code)` answers with an error envelope. A failed request always writes to the console, so an error from the real backend needs `allowConsole(page, /409/)`.
+- `alerts(page)` instead of `getByRole("alert")`: Next has an invisible alert of its own.
+- `expectAccessible(page)`, `expectNoSidewaysScroll(page)`.
+
 ## Setup
 
 ```bash
@@ -100,6 +133,7 @@ pnpm exec playwright install --with-deps chromium
 - In stage 1 there is no root `package.json` yet: make it first, with `packageManager` and `engines` filled in.
 - No Node 24: `npm install -g node@24`, which comes from the npm registry.
 - No Python 3.14: `pip install uv && uv python install 3.14`, then `uv venv --python 3.14 --seed .venv`. Python is needed because the browser tests run against the real backend.
+- In the cloud environment of stage 1, Node 24 was already in `/opt/node24/bin`, and Chromium in `/opt/pw-browsers/chromium`. There: `export PATH=/opt/node24/bin:$PATH CHROMIUM_PATH=/opt/pw-browsers/chromium`, and no `playwright install`.
 - The browser download is blocked: use a Chromium that is already there, through the `CHROMIUM_PATH` setting of `e2e/playwright.config.ts`. If there is none, no browser test can pass: push to `feature/<your feature>` instead of `prototype` and say so. The stage 1 agent finds this out for everyone.
 - Two runs on one machine need their own `E2E_PORT` and `WEB_PORT`. An agent and its tester share a folder, so only one of them runs Playwright at a time.
 

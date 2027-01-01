@@ -89,6 +89,12 @@ PowerShell, from `backend/`:
 .venv\Scripts\python.exe -m uvicorn app.main:app --reload --no-access-log
 ```
 
+The tests over HTTP (`e2e/*.spec.ts`) run from the repository root, after `pnpm install`:
+
+```powershell
+pnpm e2e --project=api
+```
+
 Config stays in `pytest.ini` and `ruff.toml`: a `pyproject.toml` would make Vercel ignore `requirements.txt`.
 
 Test setup (`tests/conftest.py`):

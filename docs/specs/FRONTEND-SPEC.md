@@ -125,7 +125,7 @@ pnpm check
 pnpm e2e
 ```
 
-`pnpm check` runs `tsc --noEmit`, `eslint` and `vitest run`. `pnpm e2e` builds the site and runs every Playwright test. Local use: `pnpm dev`, with the backend on port 8000.
+`pnpm check` runs `next typegen`, which makes the types a fresh copy lacks, then `tsc --noEmit`, `eslint` and `vitest run`. `pnpm e2e` builds the site and runs every Playwright test. Local use: `pnpm dev`, with the backend on port 8000.
 
 | Rule | How |
 |---|---|

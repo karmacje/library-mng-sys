@@ -11,7 +11,7 @@ Specs: [PARENT-SPEC.md](PARENT-SPEC.md) (contract), [BACKEND-SPEC.md](BACKEND-SP
 
 ## What is already built
 
-BE-1 and the shared part of BE-3: all tables and access rules, `my_library`, `get_taxonomy`, `find_books`, `book_json`, `book_match`, errors, middleware, `Db`, `get_caller`, `require_owner`, the test setup, and the Playwright setup in `e2e/`. Read those files before writing anything.
+BE-1 and the shared part of BE-3: all tables and access rules, `my_library`, `get_taxonomy`, `find_books`, `book_json`, `book_match`, errors, middleware, `Db`, `get_caller`, `require_owner`, the test setup, and the Playwright setup in `e2e/`, which now runs from the repository root. Read those files before writing anything.
 
 ## Who owns which files
 
@@ -61,16 +61,16 @@ git fetch origin && git checkout -B work origin/prototype
 git config user.name  "$(git log -1 --format=%an 15e7a1d)"
 git config user.email "$(git log -1 --format=%ae 15e7a1d)"
 cd backend && python3.14 -m venv .venv && .venv/bin/pip install -r requirements-dev.txt
-cd ../e2e && npm install
+cd .. && npm install -g pnpm@12 && pnpm install --frozen-lockfile
 ```
 
 - No Python 3.14: `pip install uv && uv python install 3.14`, then `uv venv --python 3.14 --seed .venv`.
 - The test database starts by itself, also as root. If it cannot, point `TEST_DATABASE_URL` at a local PostgreSQL superuser.
-- Playwright needs no browser here: the tests use its `request` client against the real server.
+- Playwright needs no browser for the `api` project: its tests use the `request` client against the real server. It still builds the site first, which takes a few seconds.
 
 ## Checks
 
-From `backend/`: `.venv/bin/python -m pytest -q`, `.venv/bin/python -m ruff check .`, `.venv/bin/python -m ruff format --check .`. From `e2e/`: `npx playwright test`.
+From `backend/`: `.venv/bin/python -m pytest -q`, `.venv/bin/python -m ruff check .`, `.venv/bin/python -m ruff format --check .`. From the root: `pnpm e2e --project=api`.
 
 ## Pushing
 
