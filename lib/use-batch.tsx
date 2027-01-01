@@ -37,6 +37,8 @@ export function useBatch(): BatchContext {
 class Draft {
   ready = false;
   private saved: State | null = null;
+  /** Why the stored batch could not be read. Nothing is written then, because that would replace it. */
+  private unreadable: unknown = null;
   private writing: Promise<void> = Promise.resolve();
   private timer: ReturnType<typeof setTimeout> | undefined;
 
@@ -48,9 +50,11 @@ class Draft {
 
   async load() {
     // Storage that cannot be read must not stop the app.
-    const found = await drafts.loadState(this.ownerKey).catch(() => null);
+    const found = await drafts.loadState(this.ownerKey).catch((error) => {
+      this.unreadable = error;
+      return null;
+    });
     this.state = found ?? this.state;
-    // Not written back: after a failed read that would replace the stored batch by an empty one.
     this.saved = this.state;
     this.ready = true;
     this.show({ state: this.state, ready: true });
@@ -70,6 +74,7 @@ class Draft {
     const write = async () => {
       const { state } = this;
       if (!this.ready || state === this.saved) return;
+      if (this.unreadable) throw this.unreadable;
       await drafts.storeState(this.ownerKey, state);
       this.saved = state;
       if (state === this.state) drafts.dropLast(this.ownerKey);
@@ -79,7 +84,7 @@ class Draft {
 
   /** The page may be closed at any moment after this. */
   leave = () => {
-    if (!this.ready || this.state === this.saved) return;
+    if (!this.ready || this.unreadable || this.state === this.saved) return;
     try {
       drafts.keepLast(this.ownerKey, this.state);
     } catch {
@@ -102,6 +107,7 @@ class Draft {
     const remove = async () => {
       await drafts.deleteAll(this.ownerKey);
       this.saved = state;
+      this.unreadable = null;
     };
     return (this.writing = this.writing.then(remove, remove));
   };

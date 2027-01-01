@@ -68,6 +68,7 @@ export function ErrorNotice({ error: first, onAction, onClose }: ErrorNoticeProp
 
   const label = BUTTONS[error.action];
   const signIn = error.action === "sign_in";
+  const continues = error.action === "wait" && !!onAction;
   return (
     <>
       <Notice
@@ -83,8 +84,8 @@ export function ErrorNotice({ error: first, onAction, onClose }: ErrorNoticeProp
         }
       >
         {/* A new key makes the same words be announced again after a second failure. */}
-        <span key={attempt}>{explain(error, { mode, batchKept })}</span>
-        {error.action === "wait" && onAction && <Countdown key={`wait ${attempt}`} seconds={error.retryAfter ?? 60} onEnd={act} />}
+        <span key={attempt}>{explain(error, { mode, batchKept, continues })}</span>
+        {continues && <Countdown key={`wait ${attempt}`} seconds={error.retryAfter ?? 60} onEnd={act} />}
       </Notice>
       <SignIn
         open={signingIn}

@@ -48,7 +48,14 @@ export const dropLast = (ownerKey: string) => globalThis.localStorage?.removeIte
 
 export async function loadState(ownerKey: string): Promise<State | null> {
   const last = globalThis.localStorage?.getItem(lastKey(ownerKey));
-  if (last) return JSON.parse(last);
+  if (last) {
+    const state: State = JSON.parse(last);
+    await storeState(ownerKey, state).then(
+      () => dropLast(ownerKey),
+      () => {}, // Still in `localStorage`.
+    );
+    return state;
+  }
   const tx = (await database()).transaction("batches");
   const [current, next] = await Promise.all([tx.store.get([ownerKey, "current"]), tx.store.get([ownerKey, "next"])]);
   return current ? { current, next: next ?? null } : null;

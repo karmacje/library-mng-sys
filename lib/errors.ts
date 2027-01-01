@@ -65,7 +65,7 @@ export const CODES: Record<string, Words> = {
     what: "The demo limit for today is used up.",
     next: "Come back {when}.",
   },
-  rate_limited: { action: "wait", what: "Too many requests at once.", next: "This continues by itself." },
+  rate_limited: { action: "wait", what: "Too many requests at once.", next: "Try again {when}." },
   quota_exhausted: { action: "try_later", what: "Today's free AI limit is used up.", next: "Try again {when}." },
   not_configured: { action: "check_setup", what: "The server is not set up.", next: "Check the server's keys." },
   auth_rejected: { action: "check_setup", what: "The AI refused the server's key.", next: "Check the server's keys." },
@@ -96,10 +96,18 @@ export const BUTTONS: Record<Action, string | null> = {
   check_setup: null,
 };
 
-/** The error in words. `batchKept`: on the scan page, where the batch is stored in the browser. */
+/**
+ * The error in words. `batchKept`: on the scan page, where the batch is stored in the browser.
+ * `continues`: a countdown is shown, and then it goes on by itself.
+ */
 export function explain(
   error: ApiError,
-  { mode = "owner", batchKept = false, now = new Date() }: { mode?: Mode; batchKept?: boolean; now?: Date } = {},
+  {
+    mode = "owner",
+    batchKept = false,
+    continues = false,
+    now = new Date(),
+  }: { mode?: Mode; batchKept?: boolean; continues?: boolean; now?: Date } = {},
 ): string {
   let { what, next } = CODES[error.code] ?? CODES.internal_error;
   if (error.code === "invalid_input" && error.message !== error.code) what = sentence(error.message);
@@ -112,6 +120,7 @@ export function explain(
     what = "The demo is not available right now.";
     next = "";
   }
+  if (continues) next = "This continues by itself.";
   next = next.replace("{when}", error.retryAfter === null ? "later" : waitingTime(error.retryAfter, now));
   return [what, batchKept && "Your batch is kept.", next].filter(Boolean).join(" ");
 }

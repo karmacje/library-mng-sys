@@ -83,6 +83,12 @@ describe("words that depend on the place", () => {
   });
 });
 
+test("rate_limited continues by itself only where it is counted down", () => {
+  const error = new ApiError("rate_limited", "", "wait", 90);
+  expect(explain(error, { now: NOON })).toBe("Too many requests at once. Try again in 2 minutes.");
+  expect(explain(error, { continues: true })).toBe("Too many requests at once. This continues by itself.");
+});
+
 test("waiting time in words", () => {
   const words = (seconds: number, now = NOON) => waitingTime(seconds, now, "en-US").replace(/\s/g, " ");
   expect(words(1)).toBe("in 1 minute");

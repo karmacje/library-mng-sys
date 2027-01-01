@@ -3,7 +3,7 @@ import "fake-indexeddb/auto";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 
 import { newBatch, newRow } from "@/lib/batch";
-import { deleteAll, deletePhotos, dropLast, getPhoto, keepLast, loadState, putPhoto, storeState } from "@/lib/drafts";
+import { deleteAll, deletePhotos, getPhoto, keepLast, loadState, putPhoto, storeState } from "@/lib/drafts";
 
 const KEYS = ["owner:1", "owner:10", "demo"];
 const photo = (text: string) => new Blob([text], { type: "image/jpeg" });
@@ -41,7 +41,7 @@ test("only the named photos are deleted", async () => {
   expect(left.map(Boolean)).toEqual([false, true, false]);
 });
 
-test("the change of a page that was closed wins until the next write, for its own key only", async () => {
+test("the change of a page that was closed wins and is stored, for its own key only", async () => {
   const kept = new Map<string, string>();
   vi.stubGlobal("localStorage", {
     getItem: (key: string) => kept.get(key) ?? null,
@@ -53,9 +53,9 @@ test("the change of a page that was closed wins until the next write, for its ow
   keepLast("demo", last);
   expect(await loadState("demo")).toEqual(last);
   expect(await loadState("owner:1")).toEqual(stored);
-  dropLast("demo");
-  expect(await loadState("demo")).toEqual(stored);
-  keepLast("demo", last);
+  expect(kept.size).toBe(0);
+  expect(await loadState("demo")).toEqual(last);
+  keepLast("demo", stored);
   await deleteAll("demo");
   expect(await loadState("demo")).toBeNull();
 });

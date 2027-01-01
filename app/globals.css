@@ -31,7 +31,11 @@
     color: var(--color-foreground);
   }
 
-  /* Keeps what has the focus above the bottom menu. */
+  /* Keeps what has the focus below a message and above the bottom menu. */
+  html {
+    scroll-padding-top: 9rem;
+  }
+
   @media (width < 48rem) {
     html {
       scroll-padding-bottom: 6rem;
