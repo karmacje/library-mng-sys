@@ -2,6 +2,7 @@
 
 import hashlib
 import hmac
+import ipaddress
 import os
 
 from fastapi import Request
@@ -20,6 +21,12 @@ def visitor_hash(request: Request, settings: Settings) -> str:
         ip = request.client.host if request.client else ""
     if not settings.demo_ip_salt or not ip:
         raise AppError("not_configured")
+    try:
+        address = ipaddress.ip_address(ip)
+        if address.version == 6:  # One home connection owns a whole /64.
+            ip = str(ipaddress.ip_network((address, 64), strict=False))
+    except ValueError:
+        pass
     salt = settings.demo_ip_salt.get_secret_value()
     return hmac.new(salt.encode(), ip.encode(), hashlib.sha256).hexdigest()
 

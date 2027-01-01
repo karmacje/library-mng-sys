@@ -293,3 +293,12 @@ def test_replay_not_counted(admin, demo_client, generate, endpoint):
     assert all(r.json() == replies[0].json() for r in replies)
     assert counts(admin)[endpoint, ""] == 1
     assert len(generate.calls) == 1
+
+
+def test_one_ipv6_home_is_one_visitor(settings, monkeypatch):
+    monkeypatch.delenv("VERCEL", raising=False)
+    first, same_home, other_home = (
+        demo.visitor_hash(visit(ip), settings)
+        for ip in ("2001:db8:1:2::1", "2001:db8:1:2:aaaa::9", "2001:db8:1:3::1")
+    )
+    assert first == same_home != other_home

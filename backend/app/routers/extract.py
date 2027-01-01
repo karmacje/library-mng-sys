@@ -32,6 +32,8 @@ router = APIRouter(prefix="/api")
 DEMO_ITEMS = 5
 MAX_COVER_BYTES = 600 * 1024
 MAX_COVER_SIDE = 4096
+# Pillow decodes the whole image once per scan. Real photos have 1 to 10.
+MAX_JPEG_SCANS = 30
 LOW_CONFIDENCE = 0.75
 # MPO is a JPEG with more pictures after it, as some phones make.
 FORMATS = {"image/jpeg": ("JPEG", "MPO"), "image/png": ("PNG",), "image/webp": ("WEBP",)}
@@ -128,6 +130,8 @@ def _usable_covers(items: list[CoverIn]) -> dict[str, Cover]:
 def _is_image(cover: Cover) -> bool:
     formats = FORMATS.get(cover.mime_type)
     if not formats:
+        return False
+    if cover.mime_type == "image/jpeg" and cover.image.count(b"\xff\xda") > MAX_JPEG_SCANS:
         return False
     try:
         with Image.open(io.BytesIO(cover.image), formats=formats[:1]) as image:

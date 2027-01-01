@@ -43,7 +43,11 @@ def server_url() -> str:
     import pixeltable_pgserver
 
     logging.getLogger("pixeltable_pgserver").setLevel(logging.WARNING)
-    return pixeltable_pgserver.get_server(tempfile.mkdtemp(), cleanup_mode="delete").get_uri()
+    url = pixeltable_pgserver.get_server(tempfile.mkdtemp(), cleanup_mode="delete").get_uri()
+    with psycopg.connect(url, autocommit=True) as conn:  # Throwaway data need not survive a crash.
+        conn.execute("alter system set fsync = off")
+        conn.execute("select pg_reload_conf()")
+    return url
 
 
 def _create(name: str, template: str) -> str:

@@ -72,7 +72,10 @@ def get_generate(settings: Annotated[Settings, Depends(get_settings)]) -> Genera
             thinking_config=types.ThinkingConfig(thinking_level=types.ThinkingLevel.MINIMAL),
             media_resolution=types.MediaResolution.MEDIA_RESOLUTION_MEDIUM if images else None,
         )
-        reply = _client(settings.gemini_api_key.get_secret_value()).models.generate_content(
+        # Keep the client in a variable: simultaneous first calls each make one, and an
+        # unreferenced client closes its connection before the request is sent.
+        client = _client(settings.gemini_api_key.get_secret_value())
+        reply = client.models.generate_content(
             model=settings.gemini_model, contents=contents, config=config
         )
         finish = reply.candidates[0].finish_reason if reply.candidates else None

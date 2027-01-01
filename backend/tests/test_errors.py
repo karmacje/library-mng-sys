@@ -138,3 +138,10 @@ def test_text_is_checked(client, title):
 
 def test_text_is_normalised(client):
     assert client.post("/echo", json={"title": "  Cafe\u0301 "}).json() == {"title": "Café"}
+
+
+def test_too_many_fields(client):
+    for sent in ({f"k{i}": 1 for i in range(1001)}, {"items": [{"a": 1, "b": 2}] * 600}):
+        response = client.post("/echo", json=sent)
+        assert response.status_code == 422
+        assert response.json()["error"]["message"] == "The request has too many fields."

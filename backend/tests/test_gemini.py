@@ -179,3 +179,10 @@ def test_no_leak(google, settings, make_client, status, caplog):
     for secret in (SECRET, "test-gemini-key", "Traceback"):
         assert secret not in response.text + caplog.text
     assert f"ai_error type={'Server' if status == 500 else 'Client'}Error" in caplog.text
+
+
+def test_client_outlives_the_call(ask, google, monkeypatch):
+    # What simultaneous first calls get: a client that the cache does not hold.
+    monkeypatch.setattr(gemini, "_client", gemini._client.__wrapped__)
+    monkeypatch.setattr(gemini._client, "cache_clear", lambda: None, raising=False)
+    assert ask().text == '{"items": []}'

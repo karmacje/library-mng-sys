@@ -46,6 +46,11 @@ begin
   new_book.publisher := coalesce(p_changes ->> 'publisher', old_book.publisher);
   new_book.copies := coalesce((p_changes ->> 'copies')::integer, old_book.copies);
   new_book.subgenre_id := coalesce((p_changes ->> 'subgenre_id')::uuid, old_book.subgenre_id);
+  -- Copies may pass 1,000,000 through saves, so only a new value is checked.
+  if public.book_match(new_book.title) = ''
+    or (p_changes ? 'copies' and new_book.copies not between 1 and 1000000) then
+    raise exception 'invalid change' using errcode = 'LK004';
+  end if;
 
   select * into twin from public.books b
   where b.library_id = lib and b.id <> p_id

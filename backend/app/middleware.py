@@ -9,12 +9,23 @@ from starlette.responses import JSONResponse
 from app.errors import AppError
 
 MAX_BODY_BYTES = 4 * 1024 * 1024
+MAX_JSON_FIELDS = 1000  # The largest real request, 30 books to save, has about 210.
 log = logging.getLogger("app")
 
 
 def _request_id(body: bytes) -> str:
+    """Also refuses a body with absurdly many fields: each unknown one costs a whole error."""
+    fields = 0
+
+    def count(pairs: list[tuple]) -> dict:
+        nonlocal fields
+        fields += len(pairs)
+        if fields > MAX_JSON_FIELDS:
+            raise AppError("invalid_input", "The request has too many fields.")
+        return dict(pairs)
+
     try:
-        return str(UUID(json.loads(body)["request_id"]))
+        return str(UUID(json.loads(body, object_pairs_hook=count)["request_id"]))
     except ValueError, TypeError, KeyError, AttributeError, RecursionError:
         return str(uuid4())
 

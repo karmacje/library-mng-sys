@@ -13,10 +13,18 @@ create table public.library_members (
 );
 create index library_members_user_idx on public.library_members(user_id, library_id);
 
+-- Whitespace is written out because \s differs between locales. Keep in step
+-- with the Python copy in app/routers/classify.py.
+create function public.book_match(text) returns text
+language sql immutable strict set search_path = '' as $$
+  select lower(btrim(regexp_replace($1,
+    '[\u0009-\u000D\u0020\u0085\u00A0\u1680\u2000-\u200A\u2028\u2029\u202F\u205F\u3000]+', ' ', 'g')))
+$$;
+
 create table public.genres (
   id uuid primary key default gen_random_uuid(),
   library_id uuid not null references public.libraries(id) on delete cascade,
-  name text not null check (length(btrim(name)) between 1 and 120),
+  name text not null check (length(name) <= 120 and public.book_match(name) <> ''),
   position integer not null check (position >= 0),
   unique (library_id, id)
 );
@@ -25,20 +33,12 @@ create table public.subgenres (
   id uuid primary key default gen_random_uuid(),
   library_id uuid not null,
   genre_id uuid not null,
-  name text not null check (length(btrim(name)) between 1 and 120),
+  name text not null check (length(name) <= 120 and public.book_match(name) <> ''),
   position integer not null check (position >= 0),
   foreign key (library_id, genre_id) references public.genres(library_id, id),
   unique (library_id, genre_id, id)
 );
 create unique index subgenres_name_idx on public.subgenres(library_id, genre_id, lower(btrim(name)));
-
--- Whitespace is written out because \s differs between locales. Keep in step
--- with the Python copy in app/routers/classify.py.
-create function public.book_match(text) returns text
-language sql immutable strict set search_path = '' as $$
-  select lower(btrim(regexp_replace($1,
-    '[\u0009-\u000D\u0020\u0085\u00A0\u1680\u2000-\u200A\u2028\u2029\u202F\u205F\u3000]+', ' ', 'g')))
-$$;
 
 create table public.books (
   id uuid primary key default gen_random_uuid(),

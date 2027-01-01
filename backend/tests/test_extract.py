@@ -270,3 +270,11 @@ def test_request_error(owner, generate):
     generate.script = [httpx2.ReadTimeout("slow"), httpx2.ReadTimeout("slow")]
     assert code(owner.post("/api/extract", json=body(cover("a")))) == (504, "timeout")
     assert len(generate.calls) == 2
+
+
+def test_jpeg_with_endless_scans(owner, generate):
+    progressive = image(progressive=True)
+    bomb = progressive + b"\xff\xda" * 31
+    sent = body(cover("photo", progressive), cover("bomb", bomb))
+    items = owner.post("/api/extract", json=sent).json()["items"]
+    assert [item["status"] for item in items] == ["ready", "error"]

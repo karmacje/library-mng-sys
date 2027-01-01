@@ -4,6 +4,7 @@ from uuid import uuid4
 import psycopg
 import pytest
 
+from app.errors import AppError
 from tests import pg
 
 SUB = "00000000-0000-4000-8000-000000000021"
@@ -172,3 +173,20 @@ def test_cache_round_trip(admin, owner_db):
 def test_plain_results(owner_db):
     assert owner_db.rpc("find_books", {"p_items": []}) == []
     assert owner_db.rpc("my_library") == pg.LIBRARY
+
+
+def test_functions_refuse_blank_names(admin, owner_db):
+    add_book(admin, "Dune")
+    book = str(admin.execute("select id from books").fetchone()[0])
+    refused = [
+        ("edit_book", {"p_id": book, "p_changes": {"title": "\u00a0"}}),
+        ("edit_book", {"p_id": book, "p_changes": {"copies": 2147483647}}),
+        (
+            "change_taxonomy",
+            {"p_input": {"action": "rename_genre", "id": GENRE, "name": "\u00a0"}},
+        ),
+    ]
+    for function, args in refused:
+        with pytest.raises(AppError) as raised:
+            owner_db.rpc(function, args)
+        assert raised.value.code == "invalid_input"
