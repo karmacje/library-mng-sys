@@ -1,6 +1,7 @@
 import logging
 from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime, timedelta
+from uuid import uuid4
 
 import psycopg
 import pytest
@@ -8,6 +9,12 @@ from fastapi import Request
 
 from app import demo
 from app.errors import AppError
+from tests import pg
+
+
+@pytest.fixture
+def demo_client(make_client):
+    return make_client()
 
 
 def visit(ip: str | None = "203.0.113.1", **headers: str) -> Request:
@@ -21,6 +28,18 @@ def code(call, *args) -> str:
     except AppError as error:
         return error.code
     return "ok"
+
+
+def classify(client, count=1, **changes):
+    items = [
+        {"id": f"b{n}", "title": f"Book {n}", "author": "", "publisher": ""} for n in range(count)
+    ]
+    body = {"request_id": str(uuid4()), "items": items} | changes
+    return client.post("/api/classify", json=body)
+
+
+def error_code(response) -> str:
+    return response.json()["error"]["code"]
 
 
 def counts(admin) -> dict[tuple[str, str], int]:
@@ -105,7 +124,7 @@ def test_new_day(admin, anon_db, settings):
     assert admin.execute(days).fetchall() == [(0,), (7,)]
 
 
-def test_fail_closed(admin, anon_db, settings):
+def test_fail_closed(admin, anon_db, settings, demo_client, generate):
     class Broken:
         def __init__(self, reply):
             self.reply = reply
@@ -135,6 +154,9 @@ def test_fail_closed(admin, anon_db, settings):
 
     admin.execute("drop table demo_usage")
     assert code(demo.claim, anon_db, settings, visit(), "extract") == "database_unavailable"
+    response = classify(demo_client)
+    assert (response.status_code, error_code(response)) == (503, "database_unavailable")
+    assert generate.calls == []
 
 
 def test_total_row_is_not_a_visitor(admin, anon_db):
@@ -177,7 +199,56 @@ def test_client_ip(admin, anon_db, settings, monkeypatch, caplog):
     assert name("10.0.0.1", x_vercel_forwarded_for="203.0.113.1") != plain
 
 
-def test_no_salt(admin, anon_db, settings):
+def test_no_salt(admin, settings, demo_client, owner, generate):
     settings.demo_ip_salt = None
-    assert code(demo.claim, anon_db, settings, visit(), "extract") == "not_configured"
+    response = classify(demo_client)
+    assert (response.status_code, error_code(response)) == (503, "not_configured")
     assert counts(admin) == {}
+    assert generate.calls == []
+    assert classify(owner).status_code == 200
+
+
+def test_owner_has_no_cap(admin, owner):
+    assert [classify(owner).status_code for _ in range(4)] == [200] * 4
+    assert counts(admin) == {}
+
+
+def test_limit_reply(demo_client, generate):
+    assert [classify(demo_client).status_code for _ in range(2)] == [200, 200]
+    sent = str(uuid4())
+    response = classify(demo_client, request_id=sent)
+    error = response.json()["error"]
+    assert response.status_code == 429
+    assert response.json()["request_id"] == sent
+    assert (error["code"], error["action"]) == ("demo_limit_reached", "come_back_tomorrow")
+    assert 0 < error["retry_after_seconds"] <= 24 * 60 * 60
+    assert len(generate.calls) == 2
+
+
+def test_failed_ai_counts_once(admin, demo_client, generate):
+    generate.script = [AppError("internal_error")]
+    assert classify(demo_client).status_code == 500
+    assert counts(admin)["classify", ""] == 1
+
+
+def test_invalid_not_counted(admin, demo_client, generate):
+    assert error_code(classify(demo_client, count=6)) == "batch_full"
+    for changes in ({"items": []}, {"request_id": "no"}, {"demo": False}, {"items": [{"id": "a"}]}):
+        assert error_code(classify(demo_client, **changes)) == "invalid_input"
+    assert demo_client.post("/api/classify", content=b"{").status_code == 422
+    assert counts(admin) == {}
+    assert generate.calls == []
+
+
+def test_no_catalog_or_cache(admin, demo_client, monkeypatch):
+    used = []
+    monkeypatch.setattr(pg.PgDb, "cache_get", lambda self, keys: used.append("get") or {})
+    monkeypatch.setattr(pg.PgDb, "cache_put", lambda self, rows: used.append("put"))
+    tables = ("books", "receipts", "history", "ai_result_cache")
+    # Renamed, so reading one fails the request.
+    for table in tables:
+        admin.execute(f"alter table {table} rename to {table}_away")
+    assert classify(demo_client, count=5).status_code == 200
+    assert used == []
+    for table in tables:
+        assert admin.execute(f"select count(*) from {table}_away").fetchone() == (0,)
