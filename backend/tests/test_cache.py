@@ -6,10 +6,12 @@ from app import store
 from app.auth import Caller
 from app.errors import AppError
 from tests import pg
+from tests.test_extract import cover, image
 
 OWNER = Caller("owner", pg.OWNER, pg.OWNER_TOKEN)
 ZERO = {"input_tokens": 0, "output_tokens": 0}
 USED = {"input_tokens": 9, "output_tokens": 3}
+JPEG = image()
 COVER = ["image/jpeg", "abc"]
 
 
@@ -136,6 +138,23 @@ def test_api_classify(owner, generate, admin):
     admin.execute("update genres set name = 'Novels' where name = 'Fiction'")
     classify(owner)
     assert len(generate.calls) == 3
+
+
+def test_api_extract(owner, generate):
+    def extract(*items):
+        reply = owner.post("/api/extract", json={"request_id": str(uuid4()), "items": items})
+        return reply.json()["items"], reply.json()["usage"]
+
+    [first], usage = extract(cover("a", JPEG))
+    assert usage["input_tokens"] > 0
+    assert extract(cover("b", JPEG)) == ([first | {"id": "b"}], ZERO)
+    # A hit, a broken cover and a miss: only the miss is sent.
+    items, usage = extract(cover("c", JPEG), cover("d", b"broken"), cover("e"))
+    assert [item["status"] for item in items] == ["ready", "error", "ready"]
+    assert items[0] == first | {"id": "c"}
+    assert usage["input_tokens"] > 0
+    sent = [c for c in generate.calls[-1]["contents"] if isinstance(c, str)]
+    assert (len(generate.calls), sent) == (2, ["Cover ID: e"])
 
 
 def test_api_demo_has_no_cache(owner, demo, generate, admin):
