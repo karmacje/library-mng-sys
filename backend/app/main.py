@@ -38,7 +38,9 @@ async def validation_error(request: Request, error: RequestValidationError) -> J
 async def http_error(request: Request, error: HTTPException) -> JSONResponse:
     if error.status_code == 404:
         return await app_error(request, AppError("not_found"))
-    return await app_error(request, AppError("invalid_input", status=error.status_code))
+    # FastAPI gives 400 for a body it cannot parse; the contract says 422.
+    status = 405 if error.status_code == 405 else None
+    return await app_error(request, AppError("invalid_input", status=status))
 
 
 def _reason(error: dict) -> str:

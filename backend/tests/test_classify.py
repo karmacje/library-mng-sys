@@ -287,3 +287,11 @@ def test_who_may_sort(demo, stranger, generate):
     demo.headers["Authorization"] = "Bearer wrong"
     assert post(demo, books(1)).status_code == 401
     assert generate.calls == []
+
+
+@pytest.mark.parametrize("content", [b"[" * 100_000, b'{"x":"\xff"}', b'{"items":'])
+def test_unparseable_body(owner, generate, content):
+    response = owner.post("/api/classify", content=content)
+    assert response.status_code == 422
+    assert response.json()["error"]["code"] == "invalid_input"
+    assert generate.calls == []
