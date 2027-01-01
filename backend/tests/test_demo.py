@@ -1,3 +1,5 @@
+import base64
+import io
 import logging
 from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime, timedelta
@@ -6,6 +8,7 @@ from uuid import uuid4
 import psycopg
 import pytest
 from fastapi import Request
+from PIL import Image
 
 from app import demo
 from app.errors import AppError
@@ -30,12 +33,22 @@ def code(call, *args) -> str:
     return "ok"
 
 
-def classify(client, count=1, **changes):
-    items = [
-        {"id": f"b{n}", "title": f"Book {n}", "author": "", "publisher": ""} for n in range(count)
-    ]
+@pytest.fixture(params=["extract", "classify"])
+def endpoint(request):
+    return request.param
+
+
+def scan(client, endpoint, count=1, **changes):
+    """Sends one batch to the real endpoint."""
+    if endpoint == "extract":
+        file = io.BytesIO()
+        Image.new("RGB", (4, 6)).save(file, "PNG")
+        content = {"mime_type": "image/png", "data": base64.b64encode(file.getvalue()).decode()}
+    else:
+        content = {"title": "Dune", "author": "", "publisher": ""}
+    items = [{"id": f"b{n}"} | content for n in range(count)]
     body = {"request_id": str(uuid4()), "items": items} | changes
-    return client.post("/api/classify", json=body)
+    return client.post(f"/api/{endpoint}", json=body)
 
 
 def error_code(response) -> str:
@@ -124,7 +137,7 @@ def test_new_day(admin, anon_db, settings):
     assert admin.execute(days).fetchall() == [(0,), (7,)]
 
 
-def test_fail_closed(admin, anon_db, settings, demo_client, generate):
+def test_fail_closed(admin, anon_db, settings, demo_client, generate, endpoint):
     class Broken:
         def __init__(self, reply):
             self.reply = reply
@@ -154,7 +167,7 @@ def test_fail_closed(admin, anon_db, settings, demo_client, generate):
 
     admin.execute("drop table demo_usage")
     assert code(demo.claim, anon_db, settings, visit(), "extract") == "database_unavailable"
-    response = classify(demo_client)
+    response = scan(demo_client, endpoint)
     assert (response.status_code, error_code(response)) == (503, "database_unavailable")
     assert generate.calls == []
 
@@ -199,24 +212,24 @@ def test_client_ip(admin, anon_db, settings, monkeypatch, caplog):
     assert name("10.0.0.1", x_vercel_forwarded_for="203.0.113.1") != plain
 
 
-def test_no_salt(admin, settings, demo_client, owner, generate):
+def test_no_salt(admin, settings, demo_client, owner, generate, endpoint):
     settings.demo_ip_salt = None
-    response = classify(demo_client)
+    response = scan(demo_client, endpoint)
     assert (response.status_code, error_code(response)) == (503, "not_configured")
     assert counts(admin) == {}
     assert generate.calls == []
-    assert classify(owner).status_code == 200
+    assert scan(owner, endpoint).status_code == 200
 
 
-def test_owner_has_no_cap(admin, owner):
-    assert [classify(owner).status_code for _ in range(4)] == [200] * 4
+def test_owner_has_no_cap(admin, owner, endpoint):
+    assert [scan(owner, endpoint).status_code for _ in range(4)] == [200] * 4
     assert counts(admin) == {}
 
 
-def test_limit_reply(demo_client, generate):
-    assert [classify(demo_client).status_code for _ in range(2)] == [200, 200]
+def test_limit_reply(demo_client, generate, endpoint):
+    assert [scan(demo_client, endpoint).status_code for _ in range(2)] == [200, 200]
     sent = str(uuid4())
-    response = classify(demo_client, request_id=sent)
+    response = scan(demo_client, endpoint, request_id=sent)
     error = response.json()["error"]
     assert response.status_code == 429
     assert response.json()["request_id"] == sent
@@ -225,22 +238,22 @@ def test_limit_reply(demo_client, generate):
     assert len(generate.calls) == 2
 
 
-def test_failed_ai_counts_once(admin, demo_client, generate):
+def test_failed_ai_counts_once(admin, demo_client, generate, endpoint):
     generate.script = [AppError("internal_error")]
-    assert classify(demo_client).status_code == 500
-    assert counts(admin)["classify", ""] == 1
+    assert scan(demo_client, endpoint).status_code == 500
+    assert counts(admin)[endpoint, ""] == 1
 
 
-def test_invalid_not_counted(admin, demo_client, generate):
-    assert error_code(classify(demo_client, count=6)) == "batch_full"
+def test_invalid_not_counted(admin, demo_client, generate, endpoint):
+    assert error_code(scan(demo_client, endpoint, count=6)) == "batch_full"
     for changes in ({"items": []}, {"request_id": "no"}, {"demo": False}, {"items": [{"id": "a"}]}):
-        assert error_code(classify(demo_client, **changes)) == "invalid_input"
-    assert demo_client.post("/api/classify", content=b"{").status_code == 422
+        assert error_code(scan(demo_client, endpoint, **changes)) == "invalid_input"
+    assert demo_client.post(f"/api/{endpoint}", content=b"{").status_code == 422
     assert counts(admin) == {}
     assert generate.calls == []
 
 
-def test_no_catalog_or_cache(admin, demo_client, monkeypatch):
+def test_no_catalog_or_cache(admin, demo_client, monkeypatch, endpoint):
     used = []
     monkeypatch.setattr(pg.PgDb, "cache_get", lambda self, keys: used.append("get") or {})
     monkeypatch.setattr(pg.PgDb, "cache_put", lambda self, rows: used.append("put"))
@@ -248,27 +261,27 @@ def test_no_catalog_or_cache(admin, demo_client, monkeypatch):
     # Renamed, so reading one fails the request.
     for table in tables:
         admin.execute(f"alter table {table} rename to {table}_away")
-    assert classify(demo_client, count=5).status_code == 200
+    assert scan(demo_client, endpoint, count=5).status_code == 200
     assert used == []
     for table in tables:
         assert admin.execute(f"select count(*) from {table}_away").fetchone() == (0,)
 
 
-def test_refusal_releases_request(admin, demo_client):
+def test_refusal_releases_request(admin, demo_client, endpoint):
     used = [str(uuid4()) for _ in range(3)]
-    replies = [classify(demo_client, request_id=sent) for sent in used]
+    replies = [scan(demo_client, endpoint, request_id=sent) for sent in used]
     assert [r.status_code for r in replies] == [200, 200, 429]
     kept = admin.execute("select request_id::text from ai_requests").fetchall()
     assert {row[0] for row in kept} == set(used[:2])
     # The same batch works the next day.
     admin.execute("update demo_usage set day = day - 1")
-    assert classify(demo_client, request_id=used[2]).status_code == 200
+    assert scan(demo_client, endpoint, request_id=used[2]).status_code == 200
 
 
-def test_replay_not_counted(admin, demo_client, generate):
+def test_replay_not_counted(admin, demo_client, generate, endpoint):
     sent = str(uuid4())
-    replies = [classify(demo_client, request_id=sent) for _ in range(4)]
+    replies = [scan(demo_client, endpoint, request_id=sent) for _ in range(4)]
     assert [r.status_code for r in replies] == [200] * 4
     assert all(r.json() == replies[0].json() for r in replies)
-    assert counts(admin)["classify", ""] == 1
+    assert counts(admin)[endpoint, ""] == 1
     assert len(generate.calls) == 1
