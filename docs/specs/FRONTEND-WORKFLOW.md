@@ -94,15 +94,15 @@ The choices made where the specs leave room. Imports start with `@/`, as in `@/l
 | `components/catalog/catalog.tsx`, `components/genres/genre-editor.tsx` | `Catalog`, `GenreEditor`. No props |
 | `components/auth/sign-in.tsx` | `SignIn({ open, onClose, onDone })`, a `Dialog`. `onDone`: the owner is signed in and confirmed |
 | `components/auth/account-button.tsx` | `AccountButton`. Looks like the links beside it with `menuItem` of `components/ui/menu-item.ts` |
-| `components/ui/` | `Button`: when `onClick` returns a promise, it is disabled until that ends. `Dialog({ open, onClose, title })`. `Notice({ tone, button, onClose })`. `ErrorNotice({ error, onAction, onClose })`. `Field({ label, hint, check, error })` around one input. `Icon` |
+| `components/ui/` | `Button`: when `onClick` returns a promise, it is disabled until that ends. `buttonClass(variant)` gives a link the same look. `Dialog({ open, onClose, title })`. `Notice({ tone, button, onClose })`. `ErrorNotice({ error, onAction, onClose })`. `Field({ label, hint, check, error })` around one input. `Icon` |
 | `lib/messages.tsx` | `useMessages()`: `showError(error, onAction)` and `showInfo(text)` put one message at the top of the page. `onAction` is what **Try again** does |
 | `lib/errors.ts` | `ApiError`, and `explain(error, { mode, batchKept })` for its words |
 | `lib/api.ts` | `api(path, { body })` posts. Paths are written in full: `/api/books`. A request stopped with `signal` throws the signal's reason, not an `ApiError` |
-| `lib/session.tsx` | A store of the module, not a provider, so that `/`, every screen and `lib/api.ts` see the same one. Also `startDemo()` and `supabase`, which is null without its two variables. A session that ends by itself leaves the mode `owner`, without a token |
+| `lib/session.tsx` | A store of the module, not a provider, so that `/`, every screen and `lib/api.ts` see the same one. Also `startDemo()` and `supabase`, which is null without its two variables. A stored session counts as owner at once, also without a connection. Signing in ends demo in this browser. A session that ends by itself leaves the mode `owner`, without a token, until the page is loaded again |
 | `lib/taxonomy.tsx` | `genres` is null until the list has been loaded. `reload()` throws an `ApiError` |
 | `lib/batch.ts` | `newBatch()`, `newRow(values)`. The actions `load`, `add`, `clear`, `genres`. Rows of an unfinished save are left alone when a genre is deleted; they are looked at again when the phase changes |
 | `lib/batch-scan.ts`, `lib/batch-review.ts` | `ScanAction` and `ReviewAction` are `never`: add your own, named `scan/…` and `review/…` |
-| `lib/use-batch.tsx` | Also `ready`. `dispatch` counts at once, so `dispatch(x); await stored()` stores `x`. `clear()` deletes `current`, and `clear({ all: true })` both batches, for signing out. `locked` is always false until FE-3 builds it |
+| `lib/use-batch.tsx` | Also `ready`. `dispatch` counts at once, so `dispatch(x); await stored()` stores `x`. `clear()` deletes `current`, and `clear({ all: true })` both batches, for signing out. A change made while the page closes is left in `localStorage` (`keepLast` in `lib/drafts.ts`), because IndexedDB does not finish in time. `locked` is always false until FE-3 builds it |
 | `lib/scan.ts` | `extract(job, [{ id, photo }], { onWait, signal })`, `classify(job, items, { onWait, signal })` |
 | `lib/save.ts` | `saveRows(rows: Row[])` |
 | `lib/catalog-source.ts` | `list(filter, signal)`, so that a newer search can stop the older one |
