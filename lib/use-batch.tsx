@@ -8,6 +8,7 @@ import { useTaxonomy } from "@/lib/taxonomy";
 
 const SAVE_DELAY = 300;
 
+/** The functions never change between renders. */
 type BatchContext = {
   state: State;
   /** Applied at once: `stored()` right after it includes the change. */
@@ -49,6 +50,7 @@ class Draft {
     // Storage that cannot be read must not stop the app.
     const found = await drafts.loadState(this.ownerKey).catch(() => null);
     this.state = found ?? this.state;
+    // Not written back: after a failed read that would replace the stored batch by an empty one.
     this.saved = this.state;
     this.ready = true;
     this.show({ state: this.state, ready: true });
@@ -70,17 +72,42 @@ class Draft {
       if (!this.ready || state === this.saved) return;
       await drafts.storeState(this.ownerKey, state);
       this.saved = state;
+      if (state === this.state) drafts.dropLast(this.ownerKey);
     };
     return (this.writing = this.writing.then(write, write));
+  };
+
+  /** The page may be closed at any moment after this. */
+  leave = () => {
+    if (!this.ready || this.state === this.saved) return;
+    try {
+      drafts.keepLast(this.ownerKey, this.state);
+    } catch {
+      // Full. The write below is the only chance left.
+    }
+    void this.stored().catch(() => {});
   };
 
   clear = async ({ all = false } = {}) => {
     const photos = this.state.current.rows.map((row) => row.coverId);
     this.dispatch({ type: "clear" });
-    if (all) this.dispatch({ type: "clear" });
-    await this.stored();
-    await (all ? drafts.deleteAll(this.ownerKey) : drafts.deletePhotos(this.ownerKey, photos));
+    if (!all) {
+      await this.stored();
+      return drafts.deletePhotos(this.ownerKey, photos);
+    }
+    this.dispatch({ type: "clear" });
+    clearTimeout(this.timer);
+    // Nothing is written first: this must work when the storage is full.
+    const { state } = this;
+    const remove = async () => {
+      await drafts.deleteAll(this.ownerKey);
+      this.saved = state;
+    };
+    return (this.writing = this.writing.then(remove, remove));
   };
+
+  getPhoto = (coverId: string) => drafts.getPhoto(this.ownerKey, coverId);
+  putPhoto = (coverId: string, photo: Blob) => drafts.putPhoto(this.ownerKey, coverId, photo);
 }
 
 /** Use it with `key={ownerKey}`: another person means another draft. */
@@ -94,13 +121,12 @@ export function BatchProvider({ ownerKey, children }: { ownerKey: string; childr
     if (!loading.current) void draft.load();
     loading.current = true;
     // `pagehide` alone is not sent when a phone closes the browser in the background.
-    const store = () => void draft.stored().catch(() => {});
-    window.addEventListener("pagehide", store);
-    document.addEventListener("visibilitychange", store);
+    window.addEventListener("pagehide", draft.leave);
+    document.addEventListener("visibilitychange", draft.leave);
     return () => {
-      window.removeEventListener("pagehide", store);
-      document.removeEventListener("visibilitychange", store);
-      store();
+      window.removeEventListener("pagehide", draft.leave);
+      document.removeEventListener("visibilitychange", draft.leave);
+      draft.leave();
     };
   }, [draft]);
 
@@ -116,8 +142,8 @@ export function BatchProvider({ ownerKey, children }: { ownerKey: string; childr
     ready,
     dispatch: draft.dispatch,
     stored: draft.stored,
-    getPhoto: (coverId) => drafts.getPhoto(ownerKey, coverId),
-    putPhoto: (coverId, photo) => drafts.putPhoto(ownerKey, coverId, photo),
+    getPhoto: draft.getPhoto,
+    putPhoto: draft.putPhoto,
     clear: draft.clear,
     locked: false,
   };

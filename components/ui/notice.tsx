@@ -44,7 +44,7 @@ export function Notice({ tone = "info", children, button, onClose }: NoticeProps
 
 type ErrorNoticeProps = {
   error: ApiError;
-  /** What the button does, and what follows a countdown. Without it, only **Sign in** is offered. */
+  /** What the button does, and what follows a countdown. Without it, there is only **Sign in**. */
   onAction?: () => unknown;
   /** Called when the notice is closed, and when `onAction` worked. */
   onClose?: () => void;
@@ -84,7 +84,7 @@ export function ErrorNotice({ error: first, onAction, onClose }: ErrorNoticeProp
       >
         {/* A new key makes the same words be announced again after a second failure. */}
         <span key={attempt}>{explain(error, { mode, batchKept })}</span>
-        {error.action === "wait" && <Countdown key={`wait ${attempt}`} seconds={error.retryAfter ?? 60} onEnd={act} />}
+        {error.action === "wait" && onAction && <Countdown key={`wait ${attempt}`} seconds={error.retryAfter ?? 60} onEnd={act} />}
       </Notice>
       <SignIn
         open={signingIn}

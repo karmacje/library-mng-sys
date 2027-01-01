@@ -37,7 +37,18 @@ export function database(): Promise<IDBPDatabase<Schema>> {
 /** Every key of one owner: an array sorts after any string. */
 const allOf = (ownerKey: string) => IDBKeyRange.bound([ownerKey], [ownerKey, []]);
 
+/**
+ * A page that is being closed cannot finish a write to IndexedDB. The last change is then left in
+ * `localStorage`, which is written at once, until the next write to IndexedDB works.
+ */
+const lastKey = (ownerKey: string) => `lkks-last:${ownerKey}`;
+export const keepLast = (ownerKey: string, state: State) =>
+  localStorage.setItem(lastKey(ownerKey), JSON.stringify(state));
+export const dropLast = (ownerKey: string) => globalThis.localStorage?.removeItem(lastKey(ownerKey));
+
 export async function loadState(ownerKey: string): Promise<State | null> {
+  const last = globalThis.localStorage?.getItem(lastKey(ownerKey));
+  if (last) return JSON.parse(last);
   const tx = (await database()).transaction("batches");
   const [current, next] = await Promise.all([tx.store.get([ownerKey, "current"]), tx.store.get([ownerKey, "next"])]);
   return current ? { current, next: next ?? null } : null;
@@ -67,6 +78,7 @@ export async function deletePhotos(ownerKey: string, coverIds: string[]): Promis
 
 /** Every batch and photo of one owner, for signing out. */
 export async function deleteAll(ownerKey: string): Promise<void> {
+  dropLast(ownerKey);
   const tx = (await database()).transaction(["batches", "covers"], "readwrite");
   await Promise.all([
     tx.objectStore("batches").delete(allOf(ownerKey)),

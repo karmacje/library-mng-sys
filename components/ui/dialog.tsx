@@ -37,8 +37,9 @@ function OpenDialog({ onClose, title, children }: Omit<Props, "open">) {
         event.preventDefault();
         onClose();
       }}
-      // A second Escape closes it without asking.
-      onClose={(event) => event.target === event.currentTarget && onClose()}
+      // A second Escape closes it without asking. In development React closes and opens it once more:
+      // then it is open when this arrives.
+      onClose={(event) => event.target === event.currentTarget && !event.currentTarget.open && onClose()}
       className="m-auto max-h-[calc(100dvh-2rem)] w-[calc(100vw-2rem)] max-w-lg overflow-y-auto rounded-2xl bg-paper p-5 text-foreground shadow-xl backdrop:bg-foreground/40"
     >
       <div className="mb-4 flex items-start justify-between gap-4">

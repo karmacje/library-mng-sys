@@ -29,6 +29,16 @@ const withoutSession = (): State => ({
   userId: null,
 });
 
+/** The session that Supabase left in the browser, even if its token is too old by now. */
+function storedOwner(): State | null {
+  try {
+    const userId = JSON.parse(localStorage.getItem(SESSION_KEY) ?? "null")?.user?.id;
+    return typeof userId === "string" ? { mode: "owner", userId } : null;
+  } catch {
+    return null;
+  }
+}
+
 /** Null without the two Supabase variables: then only the demo works. */
 export let supabase: SupabaseClient | null = null;
 let started = false;
@@ -40,11 +50,19 @@ function start() {
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
   const key = process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY;
   if (!url || !key) return set(withoutSession());
+  // Known at once: without a connection Supabase tries for half a minute to renew an old token.
+  const owner = storedOwner();
+  if (owner) set(owner);
   supabase = createClient(url, key, { auth: { storageKey: SESSION_KEY, detectSessionInUrl: false } });
   supabase.auth.onAuthStateChange((event, session: Session | null) => {
-    if (session) set({ mode: "owner", userId: session.user.id });
+    if (session) {
+      // Otherwise this browser would fall back to demo, without a word, once the session ends.
+      localStorage.removeItem(DEMO_KEY);
+      set({ mode: "owner", userId: session.user.id });
+    } else if (event === "INITIAL_SESSION") {
+      set(storedOwner() ?? withoutSession());
+    }
     // A session that ends by itself keeps the page and its batch: requests then ask to sign in.
-    else if (event === "INITIAL_SESSION") set(withoutSession());
   });
 }
 

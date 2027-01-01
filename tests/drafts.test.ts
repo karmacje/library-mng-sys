@@ -1,14 +1,15 @@
 import "fake-indexeddb/auto";
 
-import { beforeEach, expect, test } from "vitest";
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
 
 import { newBatch, newRow } from "@/lib/batch";
-import { deleteAll, deletePhotos, getPhoto, loadState, putPhoto, storeState } from "@/lib/drafts";
+import { deleteAll, deletePhotos, dropLast, getPhoto, keepLast, loadState, putPhoto, storeState } from "@/lib/drafts";
 
 const KEYS = ["owner:1", "owner:10", "demo"];
 const photo = (text: string) => new Blob([text], { type: "image/jpeg" });
 
 beforeEach(() => Promise.all(KEYS.map(deleteAll)));
+afterEach(() => vi.unstubAllGlobals());
 
 test("keys are apart", async () => {
   const batches = KEYS.map((title) => ({ ...newBatch(), rows: [newRow({ title })] }));
@@ -38,4 +39,23 @@ test("only the named photos are deleted", async () => {
   await deletePhotos("demo", ["a", "c"]);
   const left = await Promise.all(["a", "b", "c"].map((id) => getPhoto("demo", id)));
   expect(left.map(Boolean)).toEqual([false, true, false]);
+});
+
+test("the change of a page that was closed wins until the next write, for its own key only", async () => {
+  const kept = new Map<string, string>();
+  vi.stubGlobal("localStorage", {
+    getItem: (key: string) => kept.get(key) ?? null,
+    setItem: (key: string, value: string) => kept.set(key, value),
+    removeItem: (key: string) => kept.delete(key),
+  });
+  const [stored, last] = [newBatch(), newBatch()].map((current) => ({ current, next: null }));
+  for (const key of KEYS) await storeState(key, stored);
+  keepLast("demo", last);
+  expect(await loadState("demo")).toEqual(last);
+  expect(await loadState("owner:1")).toEqual(stored);
+  dropLast("demo");
+  expect(await loadState("demo")).toEqual(stored);
+  keepLast("demo", last);
+  await deleteAll("demo");
+  expect(await loadState("demo")).toBeNull();
 });
