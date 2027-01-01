@@ -1,8 +1,12 @@
 """The real app over HTTP for Playwright: real SQL, fake sign-in and fake Gemini.
 
+`POST /__test/reset` gives an empty library and a fresh fake Gemini. `POST /__test/ai` queues what
+the fake Gemini does next, one entry per call. `GET /__test/ai` counts its calls.
+
 Run from backend/: python -m tests.e2e_server. Listens on 127.0.0.1 only.
 """
 
+import asyncio
 import os
 
 import uvicorn
@@ -14,7 +18,7 @@ from app.config import Settings, get_settings
 from app.db import bearer_token, get_db
 from app.main import app
 from tests import pg
-from tests.fakes import FakeGenerate
+from tests.fakes import FakeGenerate, Queued
 
 state = {"url": pg.new_database()}
 settings = Settings(
@@ -33,12 +37,12 @@ def db(request: Request) -> pg.PgDb:
     return pg.PgDb(state["url"], bearer_token(request))
 
 
-generate = FakeGenerate()
+ai = {"generate": FakeGenerate()}
 app.dependency_overrides = {
     get_settings: lambda: settings,
     get_token_verifier: lambda: pg.verify,
     get_db: db,
-    get_generate: lambda: generate,
+    get_generate: lambda: ai["generate"],
 }
 
 
@@ -46,7 +50,29 @@ app.dependency_overrides = {
 def reset() -> dict[str, bool]:
     old, state["url"] = state["url"], pg.new_database()
     pg.drop_database(old)
+    # A new one, so that a request still running from the last test cannot touch this one.
+    ai["generate"] = FakeGenerate()
     return {"ok": True}
+
+
+@app.post("/__test/ai")
+def queue_ai(entry: Queued) -> dict[str, int]:
+    ai["generate"].queue.append(entry)
+    return count_ai()
+
+
+@app.get("/__test/ai")
+def count_ai() -> dict[str, int]:
+    """`queued` entries are still unused. A test that expects an error wants 0 here."""
+    return {"calls": len(ai["generate"].calls), "queued": len(ai["generate"].queue)}
+
+
+@app.post("/api/__test/slow", include_in_schema=False)
+async def slow(request: Request, seconds: float = 0) -> dict[str, int]:
+    """Under /api/, so that it passes the site's rewrite."""
+    size = len(await request.body())
+    await asyncio.sleep(seconds)
+    return {"bytes": size}
 
 
 if __name__ == "__main__":
