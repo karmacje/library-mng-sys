@@ -252,3 +252,23 @@ def test_no_catalog_or_cache(admin, demo_client, monkeypatch):
     assert used == []
     for table in tables:
         assert admin.execute(f"select count(*) from {table}_away").fetchone() == (0,)
+
+
+def test_refusal_releases_request(admin, demo_client):
+    used = [str(uuid4()) for _ in range(3)]
+    replies = [classify(demo_client, request_id=sent) for sent in used]
+    assert [r.status_code for r in replies] == [200, 200, 429]
+    kept = admin.execute("select request_id::text from ai_requests").fetchall()
+    assert {row[0] for row in kept} == set(used[:2])
+    # The same batch works the next day.
+    admin.execute("update demo_usage set day = day - 1")
+    assert classify(demo_client, request_id=used[2]).status_code == 200
+
+
+def test_replay_not_counted(admin, demo_client, generate):
+    sent = str(uuid4())
+    replies = [classify(demo_client, request_id=sent) for _ in range(4)]
+    assert [r.status_code for r in replies] == [200] * 4
+    assert all(r.json() == replies[0].json() for r in replies)
+    assert counts(admin)["classify", ""] == 1
+    assert len(generate.calls) == 1
