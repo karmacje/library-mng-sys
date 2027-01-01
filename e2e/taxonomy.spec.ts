@@ -103,6 +103,10 @@ test("books are moved before a genre or sub-genre is deleted", async ({ request 
   await change(request, { action: "delete_subgenre", id: MANGA, move_books_to: SPECULATIVE });
   const list = await change(request, { action: "delete_genre", id: FICTION, move_books_to: BIOGRAPHY });
   expect(names(list)).toEqual(["Non-Fiction", "Children’s Books"]);
+  const books = await (await request.get("/api/books", { headers: owner })).json();
+  expect(books.items).toMatchObject([
+    { title: "Akira", genre_id: NON_FICTION, subgenre_id: BIOGRAPHY, copies: 2 },
+  ]);
   // The book still uses the target, so it is protected in turn.
   await refused(request, { action: "delete_genre", id: NON_FICTION }, 409, "genre_in_use");
 });
