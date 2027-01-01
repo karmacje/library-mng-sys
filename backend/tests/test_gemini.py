@@ -92,6 +92,7 @@ def test_sdk_request(ask, google, monkeypatch):
     path, sent, headers = google.requests[0]
     assert path == "/v1beta/models/gemini-test:generateContent"
     assert headers["x-goog-api-key"] == "test-gemini-key"
+    assert headers["x-server-timeout"] == "30"
     assert sent["systemInstruction"]["parts"] == [{"text": "Rules"}]
     parts = [part for content in sent["contents"] for part in content["parts"]]
     assert parts[0] == {"text": "Cover ID: a"}

@@ -6,7 +6,7 @@ from uuid import uuid4
 
 import httpx2
 import pytest
-from PIL import Image
+from PIL import Image, ImageFile
 
 from app.ai.extract_prompt import EXTRACT_SCHEMA
 from app.ai.gemini import ModelReply
@@ -238,6 +238,15 @@ def test_bad_item_isolated(owner, generate):
 
     assert owner.post("/api/extract", json=body(cover("x", b""))).json()["usage"] == NO_USAGE
     assert len(generate.calls) == 1
+
+
+def test_size_checked_before_decoding(owner, monkeypatch):
+    decoded = []
+    monkeypatch.setattr(ImageFile.ImageFile, "load", lambda self: decoded.append(self.size))
+    sent = body(cover("ok"), cover("huge", image(size=(4097, 1))))
+    items = owner.post("/api/extract", json=sent).json()["items"]
+    assert [item["status"] for item in items] == ["ready", "error"]
+    assert decoded == [(40, 60)]
 
 
 def test_phone_jpeg(owner):
