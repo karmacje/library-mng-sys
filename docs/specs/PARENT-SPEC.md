@@ -5,9 +5,9 @@ If the two disagree, the PRD wins, except for the decisions listed in section 7.
 
 | Layer | Child spec | State |
 |---|---|---|
-| Backend (FastAPI) | [BACKEND-SPEC.md](BACKEND-SPEC.md) | First to be built |
+| Backend (FastAPI) | [BACKEND-SPEC.md](BACKEND-SPEC.md) | Built and tested. Live checks remain |
 | Database (Supabase) | Written when a real Supabase project exists. The migrations the API calls are built with the backend | Partly covered by the backend |
-| Frontend (Next.js) | Written after the backend passes | Later |
+| Frontend (Next.js) | [FRONTEND-SPEC.md](FRONTEND-SPEC.md) | Spec written, not built |
 
 ## 1. User stories
 
