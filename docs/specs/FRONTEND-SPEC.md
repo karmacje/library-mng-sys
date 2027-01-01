@@ -2,6 +2,7 @@
 
 Parent: [PARENT-SPEC.md](PARENT-SPEC.md). Product: [PRD](../PRD.md). Backend: [BACKEND-SPEC.md](BACKEND-SPEC.md).
 Contracts (paths, JSON, statuses, error codes, decisions) live in the parent spec and are not repeated. This file says how to build the screens.
+Parallel build: [FRONTEND-WORKFLOW.md](FRONTEND-WORKFLOW.md) splits the work between agents, and wins on build order, file names and interfaces.
 
 ## Build order
 
@@ -41,11 +42,13 @@ Paths are from the repository root.
 | `lib/session.tsx` | Supabase client, `useMode()`: `owner`, `demo`, `none` or `loading` | FE-2 |
 | `lib/match.ts` | Copy of `book_match` | FE-5 |
 | `lib/images.ts` | Checking and resizing a photo | FE-3 |
-| `lib/batch.ts` | Batch types, reducer, selectors. Pure: no browser calls | FE-3 (types, capture), FE-4 (scan), FE-5 (review) |
+| `lib/batch.ts`, `lib/batch-scan.ts`, `lib/batch-review.ts` | Batch types, reducers, selectors. Pure: no browser calls | FE-3, FE-4, FE-5 |
 | `lib/drafts.ts` | IndexedDB | FE-3 |
 | `lib/use-batch.tsx` | Reducer plus saving to IndexedDB, as a context | FE-3 |
 | `lib/scan.ts` | Runs the requests of a scan | FE-4 |
-| `lib/catalog-source.ts` | One interface, two versions: API and demo | FE-6, FE-9 |
+| `lib/save.ts` | Saves the rows | FE-5 |
+| `lib/taxonomy.tsx` | The one genre list of the app, `useTaxonomy()` | FE-7 |
+| `lib/catalog-source.ts`, `lib/demo-catalog.ts` | One interface, two versions: API and demo | FE-6, FE-9 |
 | `tests/` | Vitest, for `lib/` | Each feature |
 | `e2e/web/` | Playwright, in a real browser | Each feature |
 
@@ -387,7 +390,7 @@ Stories: US-3, US-6. Depends on: FE-3.
 - [ ] Groups respect both limits, also with six 600 KB covers; 5 demo covers always fit in one (`tests/scan.test.ts::groups`)
 - [ ] Progress moves per group and is announced **(phone)** (`e2e/web/scan.spec.ts::progress`)
 - [ ] **Stop** keeps what was read; **Continue scan** reads only the rest (`e2e/web/scan.spec.ts::stop and continue`)
-- [ ] Each extract and classify result gives the right state and highlights (`tests/batch.test.ts::replies`)
+- [ ] Each extract and classify result gives the right state and highlights (`tests/batch-scan.test.ts::replies`)
 - [ ] `rate_limited` counts down and continues; it gives up after 3 minutes (`tests/scan.test.ts::waiting`)
 - [ ] `quota_exhausted` in group 3 keeps groups 1 and 2, and says when to come back (`e2e/web/scan.spec.ts::quota keeps results`)
 - [ ] A lost reply is asked for again with the same `request_id` and the same body; the AI runs once (`e2e/web/scan.spec.ts::lost reply`)
@@ -454,9 +457,9 @@ Why locked: the save may have worked. If the owner edited a row now, the next sa
 - [ ] A title edit keeps the genre; **Re-sort** changes it with `skip_cache` (`e2e/web/review.spec.ts::re-sort`)
 - [ ] **Retake** replaces the row's text and keeps its receipt; a failed one changes nothing (`e2e/web/review.spec.ts::retake`)
 - [ ] `match.ts` gives the same as the backend for every listed space, accents and punctuation (`tests/match.test.ts::same as the database`)
-- [ ] Batch duplicates follow edits and removals, also for three equal rows (`tests/batch.test.ts::duplicates`)
+- [ ] Batch duplicates follow edits and removals, also for three equal rows (`tests/batch-review.test.ts::duplicates`)
 - [ ] A decision is required for each duplicate; **Add copy** raises copies, **Skip** sends nothing **(phone)** (`e2e/web/review.spec.ts::duplicate decisions`)
-- [ ] Every blocking reason stops the save and is named (`tests/batch.test.ts::what blocks a save`)
+- [ ] Every blocking reason stops the save and is named (`tests/batch-review.test.ts::what blocks a save`)
 - [ ] Save: books are in the Catalog, the draft and photos are gone (`e2e/web/save.spec.ts::save`)
 - [ ] The reply is lost: rows are locked, **Try again** works, copies are not doubled (`e2e/web/save.spec.ts::lost reply`)
 - [ ] Reload during a save leads to the same state (`e2e/web/save.spec.ts::reload during a save`)
@@ -591,16 +594,6 @@ One test walks through everything against the real backend: sign in, add covers,
 
 ---
 
-## Working in parallel
-
-The roles, checks and pushing rules of [WORKFLOW.md](WORKFLOW.md) stay the same. For the frontend:
-
-- FE-1 and FE-8 are built first, by one agent, and pushed. They include every shared file with its types, and stubs that compile.
-- After that an agent edits only its own folder in `components/`, its page, its `lib/` files and its tests. `lib/batch.ts` is shared by FE-3, FE-4 and FE-5: each owns its own section of the reducer, marked in the file.
-- FE-4 and FE-5 do not wait for each other. FE-5 tests start from a stored draft; FE-4 tests end at the phase `review`.
-- Playwright servers use `E2E_PORT` and `WEB_PORT`, so that agents on one machine do not collide.
-- Needs in the cloud: Node 24, `pnpm`, and `pnpm exec playwright install --with-deps chromium`.
-
 ## Traceability
 
 | Story | Frontend features | Tests |
@@ -609,7 +602,7 @@ The roles, checks and pushing rules of [WORKFLOW.md](WORKFLOW.md) stay the same.
 | US-2 | FE-3 | `capture.spec.ts` |
 | US-3 | FE-4 | `scan.spec.ts`, `scan.test.ts` |
 | US-4 | FE-5 | `review.spec.ts`, `save.spec.ts` |
-| US-5 | FE-5 | `review.spec.ts::duplicate decisions`, `batch.test.ts::duplicates`, `save.spec.ts::new duplicate` |
+| US-5 | FE-5 | `review.spec.ts::duplicate decisions`, `batch-review.test.ts::duplicates`, `save.spec.ts::new duplicate` |
 | US-6 | FE-2, FE-3, FE-4, FE-5 | `drafts.spec.ts`, `drafts.test.ts`, `auth.spec.ts::expiry keeps the batch` |
 | US-7 | FE-6 | `catalog.spec.ts` |
 | US-8 | FE-7 | `genres.spec.ts` |
