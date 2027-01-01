@@ -5,6 +5,7 @@ import pytest
 from fastapi import Request
 
 from app import demo, store
+from app.ai.gemini import ModelReply
 from app.auth import Caller
 from app.errors import AppError
 from tests import pg
@@ -12,6 +13,7 @@ from tests import pg
 OWNER = Caller("owner", pg.OWNER, pg.OWNER_TOKEN)
 DEMO = Caller("demo")
 READY = {"items": [{"id": "a", "status": "ready"}], "usage": {"input_tokens": 7}}
+BOOK = {"id": "a", "title": "Dune", "author": "Frank Herbert", "publisher": ""}
 FAILED = {"items": [{"id": "a", "status": "error", "error": "refused"}]}
 
 
@@ -33,6 +35,10 @@ def once(owner_db, settings):
     call.calls = 0
     call.request_id = str(uuid4())
     return call
+
+
+def classify_body():
+    return {"request_id": str(uuid4()), "items": [BOOK]}
 
 
 def claim(db, request_id, name="owner:x", payload_hash="h"):
@@ -197,3 +203,52 @@ def test_finish_failure_still_answers(once, owner_db, monkeypatch, caplog, outco
         assert once(outcome) == outcome
     assert "failed code=database_unavailable" in caplog.text
     assert "private" not in caplog.text
+
+
+def test_api_replay(owner, demo, generate):
+    for n, client in enumerate((owner, demo), 1):
+        body = classify_body()
+        first, second = (client.post("/api/classify", json=body) for _ in range(2))
+        assert first.status_code == second.status_code == 200
+        assert first.json() == second.json()
+        assert len(generate.calls) == n
+
+
+def test_api_mismatch(owner, generate):
+    body = classify_body()
+    owner.post("/api/classify", json=body)
+    response = owner.post("/api/classify", json=body | {"items": [BOOK | {"title": "Emma"}]})
+    assert response.status_code == 422
+    assert response.json()["request_id"] == body["request_id"]
+    assert response.json()["error"]["code"] == "invalid_input"
+    assert len(generate.calls) == 1
+
+
+def test_api_in_flight(owner, admin, generate):
+    body = classify_body()
+    owner.post("/api/classify", json=body)
+    admin.execute("update ai_requests set reply = null")
+    response = owner.post("/api/classify", json=body)
+    assert response.status_code == 429
+    error = response.json()["error"]
+    assert (error["code"], error["retry_after_seconds"]) == ("rate_limited", 5)
+    assert len(generate.calls) == 1
+
+
+def test_api_failure_releases(owner, generate):
+    body = classify_body()
+    generate.script = [AppError("rate_limited"), ModelReply("not json")]
+    assert owner.post("/api/classify", json=body).status_code == 429
+    assert owner.post("/api/classify", json=body).json()["items"][0]["status"] == "error"
+    assert owner.post("/api/classify", json=body).json()["items"][0]["status"] == "ready"
+    assert len(generate.calls) == 3
+
+
+def test_api_concurrent(owner, generate):
+    body = classify_body()
+    with ThreadPoolExecutor(8) as pool:
+        replies = list(pool.map(lambda _: owner.post("/api/classify", json=body), range(8)))
+    assert {r.status_code for r in replies} <= {200, 429}
+    done = [r.json() for r in replies if r.status_code == 200]
+    assert done and all(reply == done[0] for reply in done)
+    assert len(generate.calls) == 1

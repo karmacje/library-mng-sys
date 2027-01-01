@@ -1,3 +1,5 @@
+from uuid import uuid4
+
 import pytest
 
 from app import store
@@ -114,3 +116,31 @@ def test_demo_never_cached(lookup, owner_db, monkeypatch):
     demo = Caller("demo")
     assert lookup(caller=demo)[1] == lookup(caller=demo)[1] == USED
     assert touched == []
+
+
+def classify(client, title="Dune", item_id="a", **extra):
+    book = {"id": item_id, "title": title, "author": "", "publisher": ""}
+    body = {"request_id": str(uuid4()), "items": [book]} | extra
+    reply = client.post("/api/classify", json=body).json()
+    return reply["items"][0], reply["usage"]
+
+
+def test_api_classify(owner, generate, admin):
+    first, usage = classify(owner)
+    assert usage["input_tokens"] > 0
+    assert classify(owner, item_id="b") == (first | {"id": "b"}, ZERO)
+    assert len(generate.calls) == 1
+
+    classify(owner, skip_cache=True)
+    assert len(generate.calls) == 2
+    admin.execute("update genres set name = 'Novels' where name = 'Fiction'")
+    classify(owner)
+    assert len(generate.calls) == 3
+
+
+def test_api_demo_has_no_cache(owner, demo, generate, admin):
+    classify(demo)
+    assert admin.execute("select count(*) from ai_result_cache").fetchone() == (0,)
+    classify(owner)
+    classify(demo)
+    assert len(generate.calls) == 3
