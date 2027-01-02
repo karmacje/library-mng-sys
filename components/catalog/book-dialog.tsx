@@ -1,6 +1,6 @@
 "use client";
 
-import { type FormEvent, type RefObject, useEffect, useId, useRef, useState } from "react";
+import { type FormEvent, useEffect, useId, useRef, useState } from "react";
 
 import { Button } from "@/components/ui/button";
 import { Dialog } from "@/components/ui/dialog";
@@ -48,16 +48,6 @@ function compare(book: Book, form: Form): { changes: BookChanges; problems: Prob
   return { changes, problems };
 }
 
-/** True once the dialog that uses this is gone. A request can end later than that. */
-function useClosed(): RefObject<boolean> {
-  const closed = useRef(false);
-  useEffect(() => {
-    closed.current = false;
-    return () => void (closed.current = true);
-  }, []);
-  return closed;
-}
-
 type Props = {
   book: Book;
   source: CatalogSource;
@@ -83,23 +73,25 @@ export function BookDialog({ book, source, onClose, onChanged }: Props) {
   const [saving, setSaving] = useState(false);
   const [failed, setFailed] = useState<ApiError | null>(null);
   const [asking, setAsking] = useState(false);
+  const [removing, setRemoving] = useState(false);
+  const [notRemoved, setNotRemoved] = useState<ApiError | null>(null);
 
-  const closed = useClosed();
+  // A request can end after the dialog is gone.
+  const closed = useRef(false);
+  useEffect(() => {
+    closed.current = false;
+    return () => void (closed.current = true);
+  }, []);
 
   const { changes, problems } = compare(book, form);
   const shown = tried ? problems : {};
   const set = (name: keyof Form, value: string) => !saving && setForm((now) => ({ ...now, [name]: value }));
 
   /**
-   * Sends one change. Throws an ApiError for the dialog that asked. When that one was closed in the meantime,
-   * the error is told at the top of the page instead.
+   * Sends one change. Throws an ApiError that this dialog then shows. When it was closed in the meantime, the error
+   * is told at the top of the page instead.
    */
-  async function send(
-    askerClosed: RefObject<boolean>,
-    work: () => Promise<unknown>,
-    done: string,
-    gone = "This book was deleted.",
-  ): Promise<void> {
+  async function send(work: () => Promise<unknown>, done: string, gone = "This book was deleted."): Promise<void> {
     // The same Book may be open again by now: that dialog, with what was typed there, is left alone.
     const finish = (message: string) => {
       if (!closed.current) onClose();
@@ -110,8 +102,8 @@ export function BookDialog({ book, source, onClose, onChanged }: Props) {
     } catch (reason) {
       const error = toApiError(reason);
       if (error.code === "not_found") return finish(gone);
-      if (!askerClosed.current) throw error;
-      if (error.code !== "duplicate") return showError(error, () => send(askerClosed, work, done, gone));
+      if (!closed.current) throw error;
+      if (error.code !== "duplicate") return showError(error, () => send(work, done, gone));
       return showError(new ApiError("invalid_input", "Your changes were not saved: this book is already in the Catalog."));
     }
     finish(done);
@@ -125,14 +117,14 @@ export function BookDialog({ book, source, onClose, onChanged }: Props) {
     setSaving(true);
     try {
       // The server says `not_found` for a missing genre too, and not which of the two it was.
-      if (!changes.subgenre_id) await send(closed, () => source.edit(book.id, changes), "Your changes are saved.");
+      if (!changes.subgenre_id) await send(() => source.edit(book.id, changes), "Your changes are saved.");
       else {
         const edit = () =>
           source.edit(book.id, changes).catch((error) => {
             if (toApiError(error).code === "not_found") reloadGenres().catch(() => {});
             throw error;
           });
-        await send(closed, edit, "Your changes are saved.", "This book or its new genre was deleted.");
+        await send(edit, "Your changes are saved.", "This book or its new genre was deleted.");
       }
     } catch (error) {
       setFailed(error as ApiError);
@@ -142,9 +134,27 @@ export function BookDialog({ book, source, onClose, onChanged }: Props) {
     }
   }
 
+  async function remove() {
+    setRemoving(true);
+    try {
+      await send(() => source.remove(book.id), "The book is deleted.");
+    } catch (error) {
+      setNotRemoved(error as ApiError);
+      setAsking(true); // Whoever closed the question while it was being sent sees it again, with the error.
+      throw error;
+    } finally {
+      setRemoving(false);
+    }
+  }
+
+  function closeQuestion() {
+    setAsking(false);
+    setNotRemoved(null);
+  }
+
   function submit(event: FormEvent) {
     event.preventDefault();
-    if (saving) return;
+    if (saving || removing) return;
     setFailed(null);
     save().catch(() => {}); // It is in `failed`.
   }
@@ -206,10 +216,10 @@ export function BookDialog({ book, source, onClose, onChanged }: Props) {
           )}
           {failed && failed.code !== "duplicate" && <ErrorNotice error={failed} onAction={save} />}
           <div className="flex flex-wrap justify-between gap-3">
-            <Button variant="secondary" className="text-danger!" disabled={saving} onClick={() => setAsking(true)}>
+            <Button variant="secondary" className="text-danger!" disabled={saving || removing} onClick={() => setAsking(true)}>
               Delete
             </Button>
-            <Button type="submit" form={formId} busy={saving}>
+            <Button type="submit" form={formId} busy={saving || removing}>
               {saving ? "Saving…" : "Save"}
             </Button>
           </div>
@@ -218,8 +228,14 @@ export function BookDialog({ book, source, onClose, onChanged }: Props) {
       {asking && (
         <DeleteDialog
           book={book}
-          onClose={() => setAsking(false)}
-          remove={(askerClosed) => send(askerClosed, () => source.remove(book.id), "The book is deleted.")}
+          removing={removing}
+          error={notRemoved}
+          onClose={closeQuestion}
+          onRetry={remove}
+          onDelete={() => {
+            setNotRemoved(null);
+            remove().catch(() => {}); // It is in `notRemoved`.
+          }}
         />
       )}
     </>
@@ -231,16 +247,16 @@ function twinCopies(error: ApiError) {
   return twin?.book ? `, with ${copiesOf(twin.book.copies)}` : "";
 }
 
-type DeleteProps = { book: Book; onClose: () => void; remove: (askerClosed: RefObject<boolean>) => Promise<void> };
+type DeleteProps = {
+  book: Book;
+  removing: boolean;
+  error: ApiError | null;
+  onClose: () => void;
+  onRetry: () => Promise<void>;
+  onDelete: () => void;
+};
 
-function DeleteDialog({ book, onClose, remove }: DeleteProps) {
-  const [failed, setFailed] = useState<ApiError | null>(null);
-  const [removing, setRemoving] = useState(false);
-  const closed = useClosed();
-  const send = () => {
-    setRemoving(true);
-    return remove(closed).finally(() => setRemoving(false));
-  };
+function DeleteDialog({ book, removing, error, onClose, onRetry, onDelete }: DeleteProps) {
   return (
     <Dialog open onClose={onClose} title="Delete this book?">
       <div className="grid gap-4">
@@ -248,20 +264,13 @@ function DeleteDialog({ book, onClose, remove }: DeleteProps) {
           <p className="line-clamp-4 font-medium wrap-anywhere">{book.title}</p>
           <p className="mt-1">{`${copiesOf(book.copies)} will be removed from the Catalog. This cannot be undone.`}</p>
         </div>
-        {failed && <ErrorNotice error={failed} onAction={send} />}
+        {error && <ErrorNotice error={error} onAction={onRetry} />}
         <div className="flex flex-wrap justify-end gap-3">
           {/* Too late once it is sent. */}
           <Button variant="secondary" disabled={removing} onClick={onClose}>
             Cancel
           </Button>
-          <Button
-            variant="danger"
-            busy={removing}
-            onClick={() => {
-              setFailed(null);
-              return send().catch(setFailed);
-            }}
-          >
+          <Button variant="danger" busy={removing} onClick={onDelete}>
             Delete
           </Button>
         </div>
