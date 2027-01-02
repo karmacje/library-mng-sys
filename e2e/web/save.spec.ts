@@ -252,3 +252,22 @@ test("all rows skipped sends nothing, and the next batch takes the place", async
   await expect.poll(() => kept(page)).toMatchObject({ rows: 1, covers: 1, phases: ["collecting"] });
   expect(sent).toEqual([]);
 });
+
+/** On a phone, a cover of the next batch comes up under the finger as soon as the save is done. */
+test("a double tap on Save keeps every cover of the next batch", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await signIn(page);
+  const waiting = Array.from({ length: 30 }, (_, n) => newRow({ title: `Waiting ${n}` }));
+  await seedBatch(page, { ...newBatch(), rows: waiting }, [], "next");
+  await seedBatch(page, { ...newBatch(), phase: "review", rows: [good({ title: "Dune" })] });
+  await page.goto("/scan");
+  await expect(row(page, 1)).toBeVisible();
+  const save = (await button(page, "Save").boundingBox())!;
+  const tap = () => page.mouse.click(save.x + save.width / 2, save.y + save.height / 2);
+  await tap();
+  await page.waitForTimeout(250); // a slow double tap
+  await tap();
+  await expect(page.getByText("1 book added.")).toBeVisible();
+  await page.waitForTimeout(500);
+  expect(await kept(page)).toMatchObject({ rows: 30, covers: 30 });
+});

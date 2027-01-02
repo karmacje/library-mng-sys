@@ -187,8 +187,7 @@ function ReviewTable() {
       } catch (error) {
         return refused(error, again);
       }
-      await clear().catch(() => {}); // Saved all the same.
-      showInfo(savedWords(sent, results));
+      await leave(savedWords(sent, results));
     }).catch(showError);
   }
 
@@ -234,12 +233,17 @@ function ReviewTable() {
     return list;
   }
 
-  async function discard() {
-    forget();
-    // The second half of a double tap still meets this button, not a cover of the next batch below it.
+  /** Not at once: the second half of a double tap must meet the same button, not a cover of the next batch. */
+  async function leave(words: string) {
     await new Promise((resolve) => setTimeout(resolve, 400));
-    await clear().catch(() => {});
-    showInfo("The batch was discarded.");
+    await clear().catch(() => {}); // What could not be stored is asked for again when the page opens.
+    showInfo(words);
+  }
+
+  function discard() {
+    forget();
+    const leaving = () => leave("The batch was discarded.");
+    return runAlone({ batchId, rowId: null, words: "Discarding the batch…" }, leaving).catch(showError);
   }
 
   // ---- The screen ----
@@ -342,7 +346,7 @@ function ReviewTable() {
         </div>
       </div>
 
-      <Dialog open={asking} onClose={() => setAsking(false)} title="Discard this batch?">
+      <Dialog open={asking} onClose={() => !running && setAsking(false)} title="Discard this batch?">
         <p className="mb-5">
           {!toSave(rows).length && "Every row is skipped, so there is nothing to save. "}
           {count(rows.length, "book")} and the photos are deleted from this browser. The Catalog does not change.
@@ -351,7 +355,7 @@ function ReviewTable() {
           <Button variant="danger" onClick={discard}>
             Discard
           </Button>
-          <Button variant="secondary" onClick={() => setAsking(false)}>
+          <Button variant="secondary" disabled={!!running} onClick={() => setAsking(false)}>
             Keep
           </Button>
         </div>

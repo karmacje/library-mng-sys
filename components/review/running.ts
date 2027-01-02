@@ -2,7 +2,7 @@ import { useSyncExternalStore } from "react";
 
 import { ApiError } from "@/lib/errors";
 
-/** `rowId` is null for a save. `wait`: seconds left until a busy AI is asked again. */
+/** `rowId` is null for the whole batch: **Save** and **Discard**. `wait`: seconds left until a busy AI is asked again. */
 export type Running = { batchId: string; rowId: string | null; words: string; wait?: number | null };
 
 /*
