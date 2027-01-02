@@ -1,5 +1,6 @@
 import { api } from "@/lib/api";
-import type { Job } from "@/lib/batch";
+import type { Action, Batch, Job, State } from "@/lib/batch";
+import { isUnread, isUnsorted, newJob } from "@/lib/batch-scan";
 import { ApiError } from "@/lib/errors";
 import type { ClassifyInput, ClassifyItem, CoverInput, ExtractItem, Reply } from "@/lib/types";
 
@@ -90,4 +91,75 @@ async function base64(photo: Blob): Promise<string> {
   // In parts: a function takes a limited number of arguments.
   for (let at = 0; at < bytes.length; at += 32_768) text += String.fromCharCode(...bytes.subarray(at, at + 32_768));
   return btoa(text);
+}
+
+type Draft = {
+  dispatch: (action: Action) => State;
+  stored: () => Promise<void>;
+  getPhoto: (coverId: string) => Promise<Blob | undefined>;
+};
+
+/** The server may have the answer: the same request is sent again later. */
+const UNCLEAR = ["offline", "timeout", "unreachable", "rate_limited"];
+
+/**
+ * **Scan** and **Continue scan**: reads what is unread, group by group, then sorts what is unsorted.
+ * Ends in `review`. Throws what went wrong. After `signal` it changes nothing any more: the batch stays
+ * in `scanning`, as after a reload.
+ */
+export async function runScan({ dispatch, stored, getPhoto }: Draft, options: SendOptions = {}): Promise<void> {
+  const { signal, stop } = options;
+  try {
+    let batch = dispatch({ type: "scan/start" }).current;
+    /** By cover, because a retake gives the row another one. */
+    const photos = new Map<string, Blob>();
+    for (const { coverId } of batch.rows.filter(isUnread)) {
+      const photo = await getPhoto(coverId);
+      if (photo) photos.set(coverId, photo);
+      signal?.throwIfAborted();
+    }
+    const missing = batch.rows.filter((row) => isUnread(row) && !photos.has(row.coverId)).map((row) => row.id);
+    batch = dispatch({ type: "scan/photos", missing }).current;
+
+    // Never the same row twice in one scan, whatever a reply leaves out.
+    const asked = new Set<string>();
+    while (batch.phase === "scanning" && !stop?.aborted) {
+      const job = batch.job ?? nextJob(batch, photos, asked);
+      if (!job) break;
+      const rows = job.rowIds.flatMap((id) => batch.rows.find((row) => row.id === id) ?? []);
+      dispatch({ type: "scan/send", job });
+      await stored();
+      signal?.throwIfAborted();
+      const { requestId } = job;
+      if (job.kind === "extract") {
+        job.rowIds.forEach((id) => asked.add(id));
+        const items = await extract(job, rows.map(({ id, coverId }) => ({ id, photo: photos.get(coverId)! })), options);
+        signal?.throwIfAborted();
+        batch = dispatch({ type: "scan/read", requestId, items }).current;
+      } else {
+        const items = await classify(job, rows, options);
+        signal?.throwIfAborted();
+        dispatch({ type: "scan/sorted", requestId, items });
+        break;
+      }
+    }
+    dispatch({ type: "scan/end", keepJob: false });
+  } catch (error) {
+    if (signal?.aborted) return;
+    const refused = error instanceof ApiError && !UNCLEAR.includes(error.code);
+    dispatch({ type: "scan/end", keepJob: !refused });
+    // **Stop** while it was waiting.
+    if (stop?.aborted && error instanceof ApiError && error.code === "rate_limited") return;
+    throw error;
+  }
+}
+
+function nextJob({ rows }: Batch, photos: Map<string, Blob>, asked: Set<string>): Job | null {
+  const unread = rows.filter((row) => isUnread(row) && photos.has(row.coverId) && !asked.has(row.id));
+  if (unread.length) {
+    const [group] = groups(unread.map((row) => ({ row, photo: photos.get(row.coverId)! })));
+    return newJob("extract", group.map(({ row }) => row));
+  }
+  const unsorted = rows.filter(isUnsorted);
+  return unsorted.length ? newJob("classify", unsorted) : null;
 }
