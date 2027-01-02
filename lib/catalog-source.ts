@@ -6,6 +6,9 @@ import { useMode } from "@/lib/session";
 import { useTaxonomy } from "@/lib/taxonomy";
 import type { Book, BookChanges, BookPage } from "@/lib/types";
 
+/** An event of `window`: a save has ended, maybe while the Catalog is on the screen already. */
+export const BOOKS_SAVED = "lkks-books-saved";
+
 /** The query of `GET /api/books`. Everything left out means no filter, sorted by title, page 1. */
 export type Filter = {
   q?: string;

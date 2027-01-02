@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 
-import type { CatalogSource, Filter } from "@/lib/catalog-source";
+import { BOOKS_SAVED, type CatalogSource, type Filter } from "@/lib/catalog-source";
 import { type ApiError, toApiError } from "@/lib/errors";
 import type { BookPage } from "@/lib/types";
 
@@ -50,6 +50,12 @@ export function useBooks(source: CatalogSource, filter: Filter | null) {
       setReloading(false);
     }
   }, []);
+
+  useEffect(() => {
+    const again = () => void reload().catch(() => {}); // It is in `answer`.
+    window.addEventListener(BOOKS_SAVED, again);
+    return () => window.removeEventListener(BOOKS_SAVED, again);
+  }, [reload]);
 
   const current = answer?.key === key;
   return {

@@ -592,15 +592,15 @@ Stories: US-10, US-11. Depends on: FE-4, FE-5, FE-6.
 
 ### Checklist
 
-- [ ] Try demo to a saved book without signing in; a reload keeps it **(phone)** (`e2e/web/demo.spec.ts::from photo to Catalog`)
-- [ ] No request carries a sign-in header, and none goes to `/api/books` (`e2e/web/demo.spec.ts::no owner calls`)
-- [ ] The Google notice is there before the first scan (`e2e/web/demo.spec.ts::notice first`)
-- [ ] The sixth cover is refused (`e2e/web/demo.spec.ts::five covers`)
-- [ ] One batch uses one extract and one classify; the third batch of the day shows the limit and loses nothing (`e2e/web/demo.spec.ts::daily limit`)
-- [ ] Scanning the same book again asks **Add copy** or **Skip** (`e2e/web/demo.spec.ts::duplicate`)
-- [ ] The demo Catalog filters, sorts, edits, refuses a duplicate edit and deletes as the server does (`tests/demo-catalog.test.ts::same rules`)
-- [ ] A save that fails halfway leaves nothing; a repeated one doubles nothing (`tests/demo-catalog.test.ts::all or nothing`)
-- [ ] Signing in hides demo data and does not mix it; **Leave demo** deletes it (`e2e/web/demo.spec.ts::apart from the owner`)
+- [x] Try demo to a saved book without signing in; a reload keeps it **(phone)** (`e2e/web/demo.spec.ts::from photo to Catalog`)
+- [x] No request carries a sign-in header, and none goes to `/api/books` (`e2e/web/demo.spec.ts::no owner calls`)
+- [x] The Google notice is there before the first scan (`e2e/web/demo.spec.ts::notice first`)
+- [x] The sixth cover is refused (`e2e/web/demo.spec.ts::five covers`)
+- [x] One batch uses one extract and one classify; the third batch of the day shows the limit and loses nothing (`e2e/web/demo.spec.ts::daily limit`)
+- [x] Scanning the same book again asks **Add copy** or **Skip** (`e2e/web/demo.spec.ts::duplicate`)
+- [x] The demo Catalog filters, sorts, edits, refuses a duplicate edit and deletes as the server does (`tests/demo-catalog.test.ts::same rules`)
+- [x] A save that fails halfway leaves nothing; a repeated one doubles nothing (`tests/demo-catalog.test.ts::all or nothing`)
+- [x] Signing in hides demo data and does not mix it; **Leave demo** deletes it (`e2e/web/demo.spec.ts::apart from the owner`)
 - [ ] **(live)** The third demo batch is refused on the public link, from a phone
 
 ---
@@ -609,8 +609,8 @@ Stories: US-10, US-11. Depends on: FE-4, FE-5, FE-6.
 
 One test walks through everything against the real backend: sign in, add covers, scan, fix a doubtful row, decide a duplicate, save, find the book, edit it, export, rename a genre, sign out.
 
-- [ ] Owner's whole journey **(phone)** (`e2e/web/journey.spec.ts::owner`)
-- [ ] A batch of 30 with edits, a reload in the middle and a save (`e2e/web/journey.spec.ts::full batch`)
+- [x] Owner's whole journey **(phone)** (`e2e/web/journey.spec.ts::owner`)
+- [x] A batch of 30 with edits, a reload in the middle and a save (`e2e/web/journey.spec.ts::full batch`)
 
 ---
 

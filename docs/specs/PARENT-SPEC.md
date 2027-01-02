@@ -7,7 +7,7 @@ If the two disagree, the PRD wins, except for the decisions listed in section 7.
 |---|---|---|
 | Backend (FastAPI) | [BACKEND-SPEC.md](BACKEND-SPEC.md) | Built and tested. Live checks remain |
 | Database (Supabase) | Written when a real Supabase project exists. The migrations the API calls are built with the backend | Partly covered by the backend |
-| Frontend (Next.js) | [FRONTEND-SPEC.md](FRONTEND-SPEC.md) | Spec written, not built |
+| Frontend (Next.js) | [FRONTEND-SPEC.md](FRONTEND-SPEC.md) | Built and tested. Live checks remain |
 
 ## 1. User stories
 

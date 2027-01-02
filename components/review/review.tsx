@@ -10,6 +10,7 @@ import { Dialog } from "@/components/ui/dialog";
 import { Notice } from "@/components/ui/notice";
 import type { Row } from "@/lib/batch";
 import { blockers, count, duplicates, needsCheck, type ReviewAction, savedWords, toSave } from "@/lib/batch-review";
+import { BOOKS_SAVED } from "@/lib/catalog-source";
 import { saveDemoRows } from "@/lib/demo-catalog";
 import { deletePhotos } from "@/lib/drafts";
 import { ApiError, explain, toApiError } from "@/lib/errors";
@@ -202,6 +203,7 @@ function ReviewTable() {
       } catch (error) {
         return refused(error, again);
       }
+      window.dispatchEvent(new Event(BOOKS_SAVED));
       await leave(savedWords(sent, results));
     }).catch(showError);
   }

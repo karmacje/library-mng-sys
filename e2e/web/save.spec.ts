@@ -296,3 +296,19 @@ test("a 409 for a Book in a sub-genre that is new to this page keeps the match",
   await expect(page.getByText("1 copy added.")).toBeVisible();
   expect(await catalog(request)).toEqual([["Emma", 3]]);
 });
+
+test("a save that ends while the Catalog is open shows its books there", async ({ page }) => {
+  await open(page, [good({ title: "Dune" })]);
+  let go = () => {};
+  const released = new Promise<void>((resolve) => (go = resolve));
+  await page.route(SAVE, async (route) => {
+    await released;
+    await route.continue();
+  });
+  await button(page, "Save").click();
+  await page.getByRole("link", { name: "Catalog" }).click();
+  await expect(page.getByText("No books yet.")).toBeVisible();
+  go();
+  await expect(page.getByRole("list", { name: "Books" })).toContainText("Dune");
+  await expect(page.getByText("1 book added.")).toBeVisible();
+});
