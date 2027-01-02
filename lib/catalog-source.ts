@@ -1,3 +1,4 @@
+import { api, apiFile } from "@/lib/api";
 import { demoCatalog } from "@/lib/demo-catalog";
 import { useMode } from "@/lib/session";
 import type { Book, BookChanges, BookPage } from "@/lib/types";
@@ -19,11 +20,25 @@ export interface CatalogSource {
   exportCsv?(filter: Filter): Promise<Blob>;
 }
 
-const notBuilt = async (): Promise<never> => {
-  throw new Error("Not built yet.");
-};
+/** The filter as a query: for the API, and for the address of the Catalog page. Equal filters give equal text. */
+export function filterQuery({ q, genre_id, subgenre_id, sort, page }: Filter): string {
+  const query = new URLSearchParams();
+  if (q) query.set("q", q);
+  if (genre_id) query.set("genre_id", genre_id);
+  if (subgenre_id) query.set("subgenre_id", subgenre_id);
+  if (sort === "copies") query.set("sort", sort);
+  if (page && page > 1) query.set("page", String(page));
+  return query.toString();
+}
 
-/** The owner's Catalog, from the API (FE-6). */
-const apiCatalog: CatalogSource = { list: notBuilt, edit: notBuilt, remove: notBuilt, exportCsv: notBuilt };
+const book = (id: string) => `/api/books/${encodeURIComponent(id)}`;
+
+/** The owner's Catalog, from the API. */
+const apiCatalog: CatalogSource = {
+  list: (filter, signal) => api(`/api/books?${filterQuery(filter)}`, { signal }),
+  edit: (id, changes) => api(book(id), { method: "PATCH", body: changes }),
+  remove: (id) => api(book(id), { method: "DELETE" }),
+  exportCsv: (filter) => apiFile(`/api/books/export?${filterQuery({ ...filter, page: 1 })}`),
+};
 
 export const useCatalogSource = (): CatalogSource => (useMode() === "demo" ? demoCatalog : apiCatalog);

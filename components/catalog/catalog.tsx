@@ -1,4 +1,181 @@
-/** Filters, results, edit and export (FE-6). */
+"use client";
+
+import Link from "next/link";
+import { useEffect, useEffectEvent, useRef, useState } from "react";
+
+import { BookDialog } from "@/components/catalog/book-dialog";
+import { BookList } from "@/components/catalog/book-list";
+import { Filters } from "@/components/catalog/filters";
+import { useBooks } from "@/components/catalog/use-books";
+import { useFilter } from "@/components/catalog/use-filter";
+import { Button } from "@/components/ui/button";
+import { buttonClass } from "@/components/ui/button-class";
+import { ErrorNotice } from "@/components/ui/notice";
+import { type Filter, useCatalogSource } from "@/lib/catalog-source";
+import { useMessages } from "@/lib/messages";
+import type { Book, BookPage, Genre } from "@/lib/types";
+
+/** Filters, results, edit and export. */
 export function Catalog() {
-  return null;
+  const source = useCatalogSource();
+  const { showError, showInfo } = useMessages();
+  const filters = useFilter();
+  const { filter, genres, known, change } = filters;
+  const { page, error, current, loading, reload } = useBooks(source, known ? filter : null);
+  const [open, setOpen] = useState<Book | null>(null);
+  const summary = useRef<HTMLDivElement>(null);
+
+  const correctPage = useEffectEvent(filters.correctPage);
+  const shownPage = current && page?.page;
+  useEffect(() => {
+    if (shownPage && shownPage !== filter.page) correctPage(shownPage);
+  }, [shownPage, filter.page]);
+
+  // A deleted Book had the focus. Without this a keyboard would start again at the top of the page.
+  const wasChanged = useRef(false);
+  useEffect(() => {
+    if (!wasChanged.current) return;
+    wasChanged.current = false;
+    if (document.activeElement === document.body) summary.current?.focus({ preventScroll: true });
+  }, [page]);
+
+  function changed(book: Book, message: string) {
+    setOpen((now) => (now === book ? null : now));
+    showInfo(message);
+    wasChanged.current = true;
+    reload().catch(() => {}); // It is in `error`.
+  }
+
+  async function exportCsv() {
+    try {
+      saveFile(await source.exportCsv!(filter), "catalog.csv");
+    } catch (reason) {
+      showError(reason, exportCsv);
+    }
+  }
+
+  const filtered = !!(filter.q || filter.genre_id || filter.subgenre_id);
+  return (
+    <div className="grid gap-6">
+      <Filters {...filters} />
+      <section aria-label="Results" className="grid gap-4">
+        <div
+          ref={summary}
+          tabIndex={-1}
+          className="flex min-h-11 scroll-mt-4 flex-wrap items-center justify-between gap-x-4 gap-y-2"
+        >
+          <p role="status" className="text-sm text-muted">
+            {status({ known, loading, page, error: !!error, filtered })}
+          </p>
+          {source.exportCsv && known && !!page?.total && (
+            <Button variant="secondary" onClick={exportCsv}>
+              Export CSV
+            </Button>
+          )}
+        </div>
+        {error && <ErrorNotice key={filterKey(filter)} error={error} onAction={reload} />}
+        {page && (page.total > 0 || !loading) && (
+          <div aria-busy={loading} className={`grid gap-4 ${loading ? "opacity-60 transition-opacity delay-200" : ""}`}>
+            {page.total > 0 ? (
+              <BookList books={page.items} onOpen={setOpen} />
+            ) : filtered ? (
+              <NoMatch filter={filter} genres={genres} onClear={() => change({ q: "", genre_id: undefined, subgenre_id: undefined })} />
+            ) : (
+              <EmptyCatalog />
+            )}
+            {page.pages > 1 && (
+              <Pages
+                page={page}
+                onGo={(to) => {
+                  change({ page: to });
+                  summary.current?.scrollIntoView();
+                }}
+              />
+            )}
+          </div>
+        )}
+      </section>
+      {open && (
+        <BookDialog
+          key={open.id}
+          book={open}
+          source={source}
+          onClose={() => setOpen(null)}
+          onChanged={(message) => changed(open, message)}
+        />
+      )}
+    </div>
+  );
+}
+
+const filterKey = (filter: Filter) => JSON.stringify(filter);
+
+type Status = { known: boolean; loading: boolean; error: boolean; page: BookPage | null; filtered: boolean };
+
+function status({ known, loading, error, page, filtered }: Status): string {
+  if (!known) return "Waiting for the genre list…";
+  if (loading) return "Loading books…";
+  if (error || !page) return "The books could not be loaded.";
+  if (page.total === 0) return filtered ? "No books found." : "No books yet.";
+  const books = page.total === 1 ? "1 book" : `${page.total.toLocaleString("en")} books`;
+  return filtered ? `${books} found` : books;
+}
+
+/** Says which filters are on. */
+function NoMatch({ filter, genres, onClear }: { filter: Filter; genres: Genre[] | null; onClear: () => void }) {
+  const genre = genres?.find(({ id }) => id === filter.genre_id);
+  const subgenre = genre?.subgenres.find(({ id }) => id === filter.subgenre_id);
+  const on = [
+    { label: "Search", value: filter.q },
+    { label: "Genre", value: genre?.name },
+    { label: "Sub-genre", value: subgenre?.name },
+  ].filter(({ value }) => value);
+  return (
+    <div className="grid justify-items-center gap-4 rounded-2xl border border-line bg-paper p-6 text-center">
+      <div className="max-w-full">
+        <p className="font-medium">No book matches these filters:</p>
+        <ul className="mt-2 text-sm">
+          {on.map(({ label, value }) => (
+            <li key={label} className="wrap-anywhere">
+              <span className="text-muted">{label}:</span> {value}
+            </li>
+          ))}
+        </ul>
+      </div>
+      <Button onClick={onClear}>Clear filters</Button>
+    </div>
+  );
+}
+
+const EmptyCatalog = () => (
+  <div className="grid justify-items-center gap-4 rounded-2xl border border-line bg-paper p-6 text-center">
+    <p className="font-medium">The Catalog is empty. Scan some covers to fill it.</p>
+    <Link href="/scan" className={buttonClass()}>
+      Scan books
+    </Link>
+  </div>
+);
+
+function Pages({ page: { page, pages }, onGo }: { page: BookPage; onGo: (page: number) => void }) {
+  return (
+    <nav aria-label="Pages" className="flex items-center justify-between gap-3">
+      <Button variant="secondary" disabled={page <= 1} onClick={() => onGo(page - 1)}>
+        Previous
+      </Button>
+      <p className="text-sm">{`Page ${page.toLocaleString("en")} of ${pages.toLocaleString("en")}`}</p>
+      <Button variant="secondary" disabled={page >= pages} onClick={() => onGo(page + 1)}>
+        Next
+      </Button>
+    </nav>
+  );
+}
+
+function saveFile(file: Blob, name: string) {
+  const url = URL.createObjectURL(file);
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = name;
+  link.click();
+  // Later, because some browsers only start to read it after the click.
+  setTimeout(() => URL.revokeObjectURL(url), 60_000);
 }
