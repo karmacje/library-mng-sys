@@ -15,6 +15,9 @@ import type { Genre, Subgenre, TaxonomyChange } from "@/lib/types";
 
 type Doomed = { genre: Genre; subgenre?: Subgenre };
 
+const changed = (name: string) =>
+  `“${name}” has already been changed or deleted, maybe in another tab. The list has been loaded again.`;
+
 /** IDs of the page, to put the focus where the user was. */
 const headingOf = (genre: Genre) => `genre-${genre.id}`;
 const ADD_GENRE = "add-genre";
@@ -38,7 +41,7 @@ export function GenreEditor() {
 
   async function loadAgain(name: string) {
     await reload();
-    showInfo(`“${name}” was changed in another tab or on another device. The list has been loaded again.`);
+    showInfo(changed(name));
   }
 
   /** False: another change was still running. Something that no longer exists is said here, and not thrown. */
@@ -173,7 +176,7 @@ export function GenreEditor() {
           }}
           onChanged={() => {
             const { name } = doomed.subgenre ?? doomed.genre;
-            showInfo(`“${name}” was changed in another tab or on another device. The list has been loaded again.`);
+            showInfo(changed(name));
             endDelete(doomed);
           }}
         />
@@ -202,6 +205,8 @@ type PlaceProps = {
 function Place({ item, at, count, kind, lastOne, onRename, onMove, onDelete, children }: PlaceProps) {
   const { changing } = useTaxonomyEditor();
   const [renaming, setRenaming] = useState(false);
+  /** A new name was sent and no answer came: the name on the screen may be the old one. */
+  const unsure = useRef(false);
   const { id, name } = item;
   const ids = { up: `${id}-up`, down: `${id}-down`, rename: `${id}-rename` };
 
@@ -217,7 +222,11 @@ function Place({ item, at, count, kind, lastOne, onRename, onMove, onDelete, chi
         start={name}
         action="Save"
         onSave={async ([wanted]) => {
-          if (wanted !== name && !(await onRename(wanted))) return false;
+          if (wanted !== name || unsure.current) {
+            unsure.current = true;
+            if (!(await onRename(wanted))) return false;
+            unsure.current = false;
+          }
           endRename();
           return true;
         }}
