@@ -18,6 +18,8 @@ Contract: [PARENT-SPEC.md](PARENT-SPEC.md). This file wins where it says somethi
 | IM-2 | The scanned photo beside each Book in the Catalog, as proof of the scan | Photos |
 | IM-3 | A Book with several copies stays one entry, and its photos can be paged through | Photos |
 | IM-4 | Import of an Excel file with more than 9,900 books, with tabs per genre and sub-genre | Import |
+| IM-5 | Import checks the file: problems are flagged, fixed in the app, and then the import goes on | Import check |
+| IM-6 | An import can be removed again, with every Book it added | Import check |
 
 ## Stages
 
@@ -175,7 +177,7 @@ Decided after reading the file, with the owner:
 | Cleaning | Spaces at the ends are cut and several become one. A dash alone is blank. Capitals, spelling and the order of names stay |
 | Cannot be imported | A row without a title, with a date as text, with text over 1,000 characters, with an Excel error such as #N/A or with odd copies. Nothing is guessed |
 | Limits | 4 MB, 50 MB unpacked, 100,000 rows with the empty ones, 20,000 books |
-| Mistakes in the file itself | Corrected in a copy that the owner imports, not by code |
+| Mistakes in the file itself | Flagged and fixed in the app: "Import check" below |
 
 API, both for the owner only, with the file itself as the body (`application/octet-stream`):
 
@@ -202,6 +204,71 @@ Checklist:
 - [x] A double tap, a reload and a lost connection in the middle never import twice (`import.spec.ts::interrupted`)
 - [x] The preview of the owner's real file has the same number of rows as the file, counted in another way. Run on the local test database only
 - [x] **(live)** The owner imports the real file
+
+## Import check and removal (IM-5, IM-6)
+
+Branch `feature/import-check`, migration `20270102000500_import_remove.sql`. The rule about the owner's file above stays: no title, author or tab content from it in a commit, a test or this file.
+
+**Flow.** **Import** opens the dialog with **Choose Excel file** and the earlier imports. After choosing: the numbers, the flagged rows, the lists with their genres, **Import**. Python finds the problems. Nothing is changed by itself: the owner uses a suggestion, edits, leaves a row out, or says that it is fine. Rows that nobody looked at are imported as they are, or left out if they cannot be imported, and the dialog says how many.
+
+After a change the main button is **Check again**, and only then **Import**. So what is imported is what was shown. The server applies the same fixes and every check again when importing.
+
+The fixes are kept in `localStorage`, one slot per owner, with the SHA-256 of the file: closing the dialog or the browser loses nothing, and the same file chosen again has them back. Signing out deletes them with the drafts.
+
+What is flagged, in this order. Rows are compared with `book_match`, inside one list unless it says otherwise:
+
+| Kind | When | Suggestion |
+|---|---|---|
+| `title` | No title. Cannot be imported | None |
+| `text` | A date, an Excel error or more than 1,000 characters. Cannot be imported | For a date as the title: month and day in words, with the year if it is not the current one or the one of the file's other dates; otherwise none |
+| `copies` | Not a whole number from 1 to 1,000,000. Cannot be imported | For a volume ("V. 1", "Vol 2"): the volume at the end of the title, 1 copy |
+| `pasted` | At least 3 rows in a row that are the same books in the same order as earlier rows of the list. One issue per run | Leave the later ones out |
+| `series` | At least 5 titles that differ only in a number at the end, with more than one author. Also every other row of that list by one of those authors, because then only the titles were sorted. One issue per series | None: the most common author can be the wrong one. Author and publisher can be typed once for the whole series |
+| `alike` | The same title in the whole file, where author and publisher are each the same, blank on one side or nearly the same (`difflib` 0.85, or one holds the other), but not both the same. One issue per title | Give all of them the fullest details: one Book with the copies added up |
+| `repeated` | The same book again in the whole file, not in a `pasted` run. One issue per book | None: the copies are added up |
+| `marks` | A stray `*`, `\`, `_`, `<`, `>`, `{`, `}`, `^`, `~` or a sign of broken encoding in a text, or a title without any letter | Without the sign. None for a title without a letter |
+| `capitals` | A title or an author with at least 4 letters in capitals only, or a title in small letters only | Capitals at the start of the words |
+| `many` | 20 copies or more in one row | None |
+| `author` | No author | None |
+
+Rows without a publisher are only counted: most lists have none.
+
+**Removal.** Every Book that the import added is deleted, also when it was edited since. A Book that was scanned since (it has a receipt) stays with its photos, without the copies of the file, at least 1. Books that were in the Catalog before the import are never touched. The dialog says all numbers first and asks for a second press. The file can be imported again afterwards.
+
+The history row `import_removed` keeps the deleted Books in `before_record`, so that a mistake can be undone by hand. The same removal a second time changes nothing and gives the first reply.
+
+API, owner only:
+
+| Request | Body | Reply |
+|---|---|---|
+| `POST /api/import/preview` | One line of JSON, `{"fixes": [Fix]}`, then `\n`, then the file | `{"blocks", "copies", "tabs": [{"tab", "reason"}], "issues": [Issue], "no_publisher": 0}` |
+| `POST /api/import?import_id&subgenre_id…` | The same | As before |
+| `GET /api/import` | | `{"items": [{"id", "created_at", "books", "copies", "edited", "scanned"}]}`, newest first. The numbers are what is there now. An import that is removed or has nothing left is not listed |
+| `DELETE /api/import/{id}` | | `{"books", "copies", "kept"}`: removed Books and copies, and Books that stay because they were scanned. `not_found` for an unknown one |
+
+- `Fix`: `{"block", "row", "title"?, "author"?, "publisher"?, "copies"?, "skip"?}`. `block` is the place in `blocks` from 0, `row` the row in Excel. A field that is there replaces the cell. `skip` leaves the row out. A fix for a row that is not in the file, or two for the same one, refuse the request.
+- `Issue`: `{"kind", "rows": [{"block", "row", "title", "author", "publisher", "copies", "fix"?}], "text"?}`. Texts are as imported; for a row that cannot be imported, as far as they can be read, and `copies` null. `fix` is the suggestion for that row, without `block` and `row`. `text` says more in words for the owner, for example the value that stood under Copies, or "Rows 40 to 66 repeat rows 13 to 39."
+- In `pasted`, only the later rows. In `alike` and `repeated`, all rows of the book.
+- `blocks` have `skipped` too. `rows` is the sum of `new`, `in_catalog`, `repeated`, `problems` and `skipped`. Places in `blocks` do not change through fixes.
+- The checks run on the rows after the fixes, so a fixed row is no longer flagged.
+- A file and its fixes are 4 MB together at most.
+
+Checklist:
+
+- [ ] Each kind is found, and a similar row that is right is not (`test_import_check.py::test_kinds`)
+- [ ] Every suggestion, sent back as a fix, removes its issue (`test_import_check.py::test_suggestions`)
+- [ ] The import writes exactly what the last preview said, with edits and left-out rows (`test_import_check.py::test_fixed_import`)
+- [ ] Wrong fixes are refused with a clear error and write nothing (`test_import_check.py::test_bad_fixes`)
+- [ ] 10,000 rows are checked in under 10 seconds with the reading (`test_import_check.py::test_speed`)
+- [ ] Removal deletes exactly the Books of that import, keeps scanned ones and their photos, and leaves all others alone (`test_import_remove.py::test_remove`)
+- [ ] Removal twice, by a stranger, by a visitor, and of an unknown import (`test_import_remove.py`)
+- [ ] 10,000 Books are removed in under 5 seconds (`test_import_remove.py::test_speed`)
+- [ ] Remove, then import the same file again: the same Books as before (`test_import_remove.py::test_import_again`)
+- [ ] Choose, use a suggestion, edit, leave out, check again, import **(phone)** (`import.spec.ts::check`)
+- [ ] The fixes are still there after a reload, and gone after signing out (`import.spec.ts::kept fixes`)
+- [ ] See an earlier import and remove it, with the keyboard too **(phone)** (`import.spec.ts::remove`)
+- [ ] The owner's original file: the mistakes corrected by hand on 2027-01-02 are flagged. Local test database only
+- [ ] **(live)** The owner removes the first import and imports the original file
 
 ---
 
