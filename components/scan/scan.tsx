@@ -19,8 +19,10 @@ export function Scan() {
 
 function BatchScan() {
   const draft = useBatch();
-  const { dispatch } = draft;
-  const { current } = draft.state;
+  const {
+    dispatch,
+    state: { current },
+  } = draft;
   // A scan runs only while this is on the screen, so at first it can only be one that was cut off.
   const [interrupted, setInterrupted] = useState(current.phase === "scanning");
   const [finished, setFinished] = useState(false);
@@ -30,24 +32,33 @@ function BatchScan() {
   const [signingIn, setSigningIn] = useState(false);
   /** The running scan. `leave` ends it at once, `stop` after the running request. */
   const run = useRef<{ leave: AbortController; stop: AbortController } | null>(null);
+  const closing = useRef(false);
 
   useEffect(() => {
-    const interrupt = () => void dispatch({ type: "scan/end", keepJob: true });
     // Another page or another person: the stored job is sent again when the user comes back and continues.
     const leave = () => run.current?.leave.abort();
-    interrupt();
     // A page that closes cuts off its request. Without `beforeunload`, which comes before that, it would look
-    // like a lost connection. Not every phone sends it. `pageshow`: the browser brought the same page back.
-    window.addEventListener("beforeunload", leave);
-    window.addEventListener("pagehide", leave);
-    window.addEventListener("pageshow", interrupt);
-    return () => {
-      window.removeEventListener("beforeunload", leave);
-      window.removeEventListener("pagehide", leave);
-      window.removeEventListener("pageshow", interrupt);
+    // like a lost connection. Not every phone sends it.
+    const close = () => {
+      closing.current = true;
       leave();
     };
-  }, [dispatch]);
+    const back = () => void (closing.current = false); // The browser brought the same page back.
+    window.addEventListener("beforeunload", close);
+    window.addEventListener("pagehide", close);
+    window.addEventListener("pageshow", back);
+    return () => {
+      window.removeEventListener("beforeunload", close);
+      window.removeEventListener("pagehide", close);
+      window.removeEventListener("pageshow", back);
+      leave();
+    };
+  }, []);
+
+  // A page that is closing stays in `scanning`, so that the next one knows that the scan was cut off.
+  useEffect(() => {
+    if (interrupted && !closing.current) dispatch({ type: "scan/end", keepJob: true });
+  }, [current, dispatch, interrupted]);
 
   async function start() {
     if (run.current) return;
@@ -56,10 +67,9 @@ function BatchScan() {
     setFinished(false);
     setStopping(false);
     setProblem(null);
-    dispatch({ type: "scan/end", keepJob: true }); // One that was cut off while the page stayed open.
+    dispatch({ type: "scan/end", keepJob: true }); // One that was cut off, while the page did not close after all.
     try {
       await runScan(draft, { signal: leave.signal, stop: stop.signal, onWait: setWait });
-      // Cut off, but still here: the page was kept by the browser, or did not close after all.
       if (leave.signal.aborted) setInterrupted(true);
       else setFinished(true);
     } catch (reason) {
@@ -78,6 +88,8 @@ function BatchScan() {
 
   const scanning = current.phase === "scanning" && !interrupted;
   const left = current.phase === "review" || interrupted ? whatIsLeft(current) : "";
+  // Photos that are still being added would end up in the next batch.
+  const adding = current.phase === "collecting" && draft.adding !== null;
   const canScan = current.phase === "collecting" && current.rows.length > 0;
   const label = scanning ? (stopping ? "Stopping…" : "Stop") : left ? "Continue scan" : canScan ? "Scan" : "";
 
@@ -114,7 +126,7 @@ function BatchScan() {
         </p>
         {scanning && <Progress batch={current} />}
         {label && (
-          <MainButton label={label} busy={scanning && stopping} onClick={scanning ? halt : () => void start()} />
+          <MainButton label={label} busy={(scanning && stopping) || adding} onClick={scanning ? halt : () => void start()} />
         )}
       </section>
     </>
