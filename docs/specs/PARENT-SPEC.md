@@ -142,7 +142,7 @@ Reply: `{"request_id", "items": [{"receipt", "result": "created" | "copies_added
 | `GET /api/books/export` | Same filters, all rows. Columns: title, author, publisher, copies, genre, sub_genre |
 | `PATCH /api/books/{id}` | Any of `title`, `author`, `publisher`, `copies`, `subgenre_id`. Reply: the Book. An edit that would equal another Book gives 409 `duplicate` |
 | `DELETE /api/books/{id}` | 204. The screen asks for confirmation, and then deletes the photos |
-| `POST /api/import/preview`, `POST /api/import` | An Excel file as the body: [IMPROVEMENTS-WORKFLOW.md](IMPROVEMENTS-WORKFLOW.md), "Import" |
+| `POST /api/import/preview`, `POST /api/import`, `GET /api/import`, `DELETE /api/import/{id}` | Import an Excel file, see the earlier imports, remove one: [IMPROVEMENTS-WORKFLOW.md](IMPROVEMENTS-WORKFLOW.md), "Import" and "Import check and removal" |
 | `GET /api/taxonomy` | `{"genres": [{"id", "name", "subgenres": [{"id", "name"}]}]}` in display order |
 | `POST /api/taxonomy` | One change, below. Reply: the new list |
 

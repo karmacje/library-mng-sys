@@ -257,19 +257,19 @@ API, owner only:
 
 Checklist:
 
-- [ ] Each kind is found, and a similar row that is right is not (`test_import_check.py::test_kinds`)
-- [ ] Every suggestion, sent back as a fix, removes its issue (`test_import_check.py::test_suggestions`)
-- [ ] The import writes exactly what the last preview said, with edits and left-out rows (`test_import_check.py::test_fixed_import`)
-- [ ] Wrong fixes are refused with a clear error and write nothing (`test_import_check.py::test_bad_fixes`)
-- [ ] 10,000 rows are checked in under 10 seconds with the reading (`test_import_check.py::test_speed`)
-- [ ] Removal deletes exactly the Books of that import, keeps scanned ones and their photos, and leaves all others alone (`test_import_remove.py::test_remove`)
-- [ ] Removal twice, by a stranger, by a visitor, and of an unknown import (`test_import_remove.py`)
-- [ ] 10,000 Books are removed in under 5 seconds (`test_import_remove.py::test_speed`)
-- [ ] Remove, then import the same file again: the same Books as before (`test_import_remove.py::test_import_again`)
-- [ ] Choose, use a suggestion, edit, leave out, check again, import **(phone)** (`import.spec.ts::check`)
-- [ ] The fixes are still there after a reload, and gone after signing out (`import.spec.ts::kept fixes`)
-- [ ] See an earlier import and remove it, with the keyboard too **(phone)** (`import.spec.ts::remove`)
-- [ ] The owner's original file: the mistakes corrected by hand on 2027-01-02 are flagged. Local test database only
+- [x] Each kind is found, and a similar row that is right is not (`test_import_check.py::test_kinds`)
+- [x] Every suggestion, sent back as a fix, removes its issue (`test_import_check.py::test_suggestions`)
+- [x] The import writes exactly what the last preview said, with edits and left-out rows (`test_import_check.py::test_fixed_import`)
+- [x] Wrong fixes are refused with a clear error and write nothing (`test_import_check.py::test_bad_fixes`)
+- [x] 10,000 rows are checked in under 10 seconds with the reading (`test_import_check.py::test_speed`)
+- [x] Removal deletes exactly the Books of that import, keeps scanned ones and their photos, and leaves all others alone (`test_import_remove.py::test_remove`)
+- [x] Removal twice, by a stranger, by a visitor, and of an unknown import (`test_import_remove.py`)
+- [x] 10,000 Books are removed in under 5 seconds (`test_import_remove.py::test_speed`)
+- [x] Remove, then import the same file again: the same Books as before (`test_import_remove.py::test_import_again`)
+- [x] Choose, use a suggestion, edit, leave out, check again, import **(phone)** (`import.spec.ts::check`)
+- [x] The fixes are still there after a reload, and gone after signing out (`import.spec.ts::kept fixes`)
+- [x] See an earlier import and remove it, with the keyboard too **(phone)** (`import.spec.ts::remove`)
+- [x] The owner's original file: the mistakes corrected by hand on 2027-01-02 are flagged. Local test database only
 - [ ] **(live)** The owner removes the first import and imports the original file
 
 ---
