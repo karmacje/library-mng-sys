@@ -240,11 +240,11 @@ export function readEdit(kind: Kind, old: Texts, typed: Typed): Edit {
 const oneLine = (text: string) => text.normalize("NFC").replace(/\s+/g, " ").trim();
 
 /** The most frequent first. Rows without an author do not count. */
-export const authorsOf = (rows: IssueRow[]) =>
-  [...Map.groupBy(rows, ({ author }) => author)]
-    .filter(([author]) => author)
-    .map(([author, { length }]) => ({ author, rows: length }))
-    .sort((a, b) => b.rows - a.rows);
+export function authorsOf(rows: IssueRow[]) {
+  const found = new Map<string, number>();
+  for (const { author } of rows) if (author) found.set(author, (found.get(author) ?? 0) + 1);
+  return [...found].map(([author, number]) => ({ author, rows: number })).sort((a, b) => b.rows - a.rows);
+}
 
 /** Author and publisher for a whole series. An empty field leaves that column as it is. */
 export function readSeries(rows: IssueRow[], author: string, publisher: string): Fixes | null {

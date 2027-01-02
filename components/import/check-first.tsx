@@ -112,9 +112,9 @@ type Shared = Omit<Props, "cases">;
 /** What looks wrong in the file, one closed group for each kind. */
 export function CheckFirst({ cases, ...shared }: Props) {
   const groups = useMemo(() => {
-    const found = Map.groupBy(cases, ({ kind }) => kind);
+    const found = new Map(KINDS.map((kind) => [kind, cases.filter((one) => one.kind === kind)]));
     // First the series itself, then the single books that may have got one of its authors.
-    found.get("series")?.sort((a, b) => b.rows.length - a.rows.length);
+    found.get("series")!.sort((a, b) => b.rows.length - a.rows.length);
     return found;
   }, [cases]);
   return (
@@ -126,8 +126,8 @@ export function CheckFirst({ cases, ...shared }: Props) {
         Open a line to see the rows. You can leave any of them for later: nothing here stops the import.
       </p>
       {KINDS.map((kind) => {
-        const own = groups.get(kind);
-        return own && <Group key={kind} kind={kind} cases={own} {...shared} />;
+        const own = groups.get(kind)!;
+        return own.length > 0 && <Group key={kind} kind={kind} cases={own} {...shared} />;
       })}
     </section>
   );
