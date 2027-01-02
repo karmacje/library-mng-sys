@@ -1,7 +1,8 @@
 -- An import can be seen and removed again.
 
 -- {"items": [{id,created_at,books,copies,edited,scanned,later}]}, newest first. The numbers are what is
--- there now. `later`: another file was imported after it and not removed, also one that added nothing.
+-- there now. `edited` does not count the scanned ones, which a removal leaves as they are.
+-- `later`: another file was imported after it and not removed, also one that added nothing.
 -- An import that is removed or has no Books left is not listed.
 create function public.list_imports() returns jsonb
 language sql stable security invoker set search_path = '' as $$
@@ -19,7 +20,8 @@ language sql stable security invoker set search_path = '' as $$
     where action = 'imported' and id::text not in (select id from removed)
   ), found as (
     select h.id, h.created_at, count(*) as books, sum(b.copies) as copies,
-      count(*) filter (where b.id::text in (select id from changed)) as edited,
+      count(*) filter (where b.id::text in (select id from changed)
+                         and b.id not in (select book_id from scanned)) as edited,
       count(*) filter (where b.id in (select book_id from scanned)) as scanned,
       h.later
     from import h

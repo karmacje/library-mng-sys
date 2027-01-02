@@ -68,7 +68,7 @@ def test_remove(owner, admin):
         "created_at": "",
         "books": 3,
         "copies": 6 + 3 + 7,
-        "edited": 2,
+        "edited": 1,  # Oak. Fir was edited too, but it was scanned and stays.
         "scanned": 2,
         "later": True,
     }
