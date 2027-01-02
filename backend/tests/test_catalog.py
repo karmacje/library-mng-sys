@@ -80,6 +80,7 @@ def test_filters(owner, add):
                 "genre": "Fiction",
                 "subgenre_id": MANGA,
                 "subgenre": "Manga",
+                "photos": [],
             }
         ],
         "total": 1,
@@ -211,6 +212,7 @@ def test_edit(owner, add, admin):
         "genre": "Non-Fiction",
         "subgenre_id": HISTORY,
         "subgenre": "Biography, History & Society",
+        "photos": [],
     }
     assert owner.get("/api/books?q=dune").json()["items"] == [changed.json()]
     actor, action, before, after = admin.execute(

@@ -132,6 +132,7 @@ def test_catalog_duplicate(owner, generate, admin):
             "genre",
             "subgenre_id",
             "subgenre",
+            "photos",
         }
     assert items[2]["duplicate"] is None
     assert [sent_ids(call) for call in generate.calls] == [["c"]]
