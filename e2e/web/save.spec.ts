@@ -23,8 +23,8 @@ const catalog = async (request: APIRequestContext): Promise<[string, number][]> 
     (book: { title: string; copies: number }) => [book.title, book.copies],
   );
 
-async function addBook(request: APIRequestContext, title: string, copies: number) {
-  const item = { receipt: crypto.randomUUID(), title, author: "", publisher: "", subgenre_id: FANTASY, copies };
+async function addBook(request: APIRequestContext, title: string, copies: number, subgenre = FANTASY) {
+  const item = { receipt: crypto.randomUUID(), title, author: "", publisher: "", subgenre_id: subgenre, copies };
   const data = { request_id: crypto.randomUUID(), items: [{ ...item, duplicate_action: null }] };
   expect((await request.post("/api/books/save", { headers: OWNER, data })).ok()).toBe(true);
 }
@@ -270,4 +270,29 @@ test("a double tap on Save keeps every cover of the next batch", async ({ page }
   await expect(page.getByText("1 book added.")).toBeVisible();
   await page.waitForTimeout(500);
   expect(await kept(page)).toMatchObject({ rows: 30, covers: 30 });
+});
+
+test("a 409 for a Book in a sub-genre that is new to this page keeps the match", async ({ page, request }) => {
+  await open(page, [good({ title: "Emma" })]);
+  await expect(row(page, 1).getByLabel("Sub-genre")).toHaveValue(MANGA);
+  // Meanwhile, elsewhere: a new sub-genre, and this book in it.
+  const data = { action: "add_subgenre", genre_id: "00000000-0000-4000-8000-000000000020", name: "Westerns" };
+  const added = await request.post("/api/taxonomy", { headers: OWNER, data });
+  expect(added.ok()).toBe(true);
+  const places: { id: string; name: string }[] = (await added.json()).genres.flatMap(
+    (genre: { subgenres: object[] }) => genre.subgenres,
+  );
+  const fresh = places.find((place) => place.name === "Westerns")!.id;
+  await addBook(request, "Emma", 2, fresh);
+
+  allowConsole(page, /status of 409/);
+  await button(page, "Save").click();
+  await expect(alerts(page)).toContainText("1 book is already in the Catalog");
+  await expect(row(page, 1)).toContainText("Already in the Catalog, 2 copies");
+  await expect(row(page, 1).getByLabel("Sub-genre")).toContainText("Westerns");
+  await expect(row(page, 1)).not.toContainText("Choose a genre");
+  await row(page, 1).getByRole("button", { name: "Add copy" }).click();
+  await button(page, "Save").click();
+  await expect(page.getByText("1 copy added.")).toBeVisible();
+  expect(await catalog(request)).toEqual([["Emma", 3]]);
 });
