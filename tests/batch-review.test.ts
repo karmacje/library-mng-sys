@@ -136,6 +136,10 @@ test("an edit", () => {
   const after = run(batch([before]), { type: "review/edit", id: before.id, changes: { title: "Emma" } }).rows[0];
   expect(after).toEqual({ ...before, title: "Emma", read: "ok", error: undefined, check: ["author"] });
 
+  // Without a title it is still to be read.
+  const author = run(batch([before]), { type: "review/edit", id: before.id, changes: { author: "x" } }).rows[0];
+  expect(author).toMatchObject({ read: "unreadable", author: "x", check: ["title"] });
+
   const same = batch([before]);
   expect(run(same, { type: "review/edit", id: before.id, changes: { title: "" } })).toBe(same);
   expect(run(same, { type: "review/edit", id: "gone", changes: { title: "x" } })).toBe(same);
@@ -190,9 +194,12 @@ test("a late answer changes only the row it was made for", () => {
     batch([]),
     run(batch([one]), { type: "review/edit", id: one.id, changes: { title: "x" } }),
     batch([one], { phase: "saving" }),
-    batch([one], { phase: "scanning" }),
   ];
   for (const action of late) for (const before of others) expect(run(before, action)).toBe(before);
+  // Not lost when **Continue scan** was tapped meanwhile.
+  const scanning = batch([one], { phase: "scanning" });
+  expect(run(scanning, late[0]).rows[0].subgenreId).toBe("manga");
+  expect(run(scanning, late[1]).rows[0]).toMatchObject({ coverId: "new", title: "Emma" });
 });
 
 test("during a save nothing changes", () => {

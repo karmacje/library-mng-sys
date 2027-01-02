@@ -1,4 +1,5 @@
 import type { Action, Batch, Field, Row, State } from "@/lib/batch";
+import { withReading, withSorting } from "@/lib/batch-scan";
 import { ApiError, explain } from "@/lib/errors";
 import { bookKey, bookMatch } from "@/lib/match";
 import type { Book, BookText, ClassifyItem, ExtractItem, SaveDuplicate, SaveResult } from "@/lib/types";
@@ -6,7 +7,6 @@ import type { Book, BookText, ClassifyItem, ExtractItem, SaveDuplicate, SaveResu
 /** The rules of the review table. Pure: no browser calls. */
 
 const TEXTS = ["title", "author", "publisher"] as const;
-const LOW_CONFIDENCE = 0.75;
 export const MAX_COPIES = 1_000_000;
 
 /** What the review table does to the batch. */
@@ -48,6 +48,15 @@ function change(batch: Batch, action: Action): Batch {
     });
     return { ...batch, phase: "review", rows };
   }
+  switch (action.type) {
+    // Also when **Continue scan** was tapped meanwhile: the scan leaves a row alone that is another by now.
+    case "review/sorted":
+      return withRow(batch, action.row.id, (row) => (row === action.row ? withSorting(row, action.result) : row));
+    case "review/retaken": {
+      const { coverId, cover, result } = action;
+      return withRow(batch, action.row.id, (row) => (row === action.row ? retake(row, coverId, cover, result) : row));
+    }
+  }
   if (batch.phase !== "review") return batch;
   switch (action.type) {
     case "review/edit":
@@ -69,10 +78,6 @@ function change(batch: Batch, action: Action): Batch {
     case "review/restore":
       if (batch.rows.some((row) => row.id === action.row.id)) return batch;
       return { ...batch, rows: batch.rows.toSpliced(action.index, 0, action.row) };
-    case "review/sorted":
-      return withRow(batch, action.row.id, (row) => (row === action.row ? sort(row, action.result) : row));
-    case "review/retaken":
-      return withRow(batch, action.row.id, (row) => (row === action.row ? retake(row, action) : row));
     case "review/saving":
       return { ...batch, phase: "saving" };
     default:
@@ -98,33 +103,24 @@ const matched = (row: Row, book: Book): Row => ({
   check: without(row.check, "genre"),
 });
 
-/** Another text is another book, so the match and the decision go. What was typed in counts as read. */
+/**
+ * Another text is another book, so the match and the decision go. With a title the row counts as read:
+ * it can be saved without a scan. Until then **Continue scan** still reads the cover, and keeps what was typed.
+ */
 function edit(row: Row, changes: Partial<BookText>): Row {
   const changed = TEXTS.filter((field) => changes[field] !== undefined && changes[field] !== row[field]);
   if (!changed.length) return row;
   const check = row.check.filter((field) => !(changed as Field[]).includes(field));
-  return { ...row, ...changes, check, read: "ok", error: undefined, match: null, action: null };
-}
-
-function sort(row: Row, { status, subgenre_id, duplicate }: ClassifyItem): Row {
-  if (duplicate?.type === "catalog") return matched(row, duplicate.book);
-  const check = without(row.check, "genre");
-  if (status !== "ready") check.push("genre");
-  return { ...row, match: null, subgenreId: subgenre_id, sorted: true, check };
+  const edited: Row = { ...row, ...changes, check, match: null, action: null };
+  return isBlank(edited.title) ? edited : { ...edited, read: "ok", error: undefined };
 }
 
 /** A new photo: the text, the genre and the decision go. The receipt, the place and the copies stay. */
-function retake(
-  row: Row,
-  { coverId, cover, result }: { coverId: string; cover: ExtractItem; result: ClassifyItem | null },
-): Row {
-  const { title, author, publisher } = cover;
-  const check: Field[] = TEXTS.filter((field) => cover[field] && cover.field_confidence[field] < LOW_CONFIDENCE);
-  if (!title) check.unshift("title");
-  if (!check.length && cover.status !== "ready") check.push("title");
-  const empty = { match: null, action: null, subgenreId: null, sorted: false };
-  const read: Row = { ...row, ...empty, coverId, title, author, publisher, check, read: "ok", error: undefined };
-  return result ? sort(read, result) : read;
+function retake(row: Row, coverId: string, cover: ExtractItem, result: ClassifyItem | null): Row {
+  const texts = { title: "", author: "", publisher: "" };
+  const empty: Row = { ...row, ...texts, coverId, check: [], match: null, action: null, subgenreId: null, sorted: false };
+  const read = withReading(empty, cover);
+  return result ? withSorting(read, result) : read;
 }
 
 /** Only a duplicate has a decision. Looked at after every change, because another row can make the difference. */

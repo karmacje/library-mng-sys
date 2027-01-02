@@ -249,6 +249,27 @@ test("a running retake goes on while the Catalog is open", async ({ page, reques
   await expect(row(page, 1).getByRole("button", { name: "Enlarge the photo of row 1" })).toBeVisible();
 });
 
+test("a retake counts when the scan is continued meanwhile", async ({ page, request, photo }) => {
+  await open(page, [good({ title: "One" }), newRow({ author: "Typed" }), newRow()]);
+  // Typing only the author does not stop the scan from reading the cover.
+  await row(page, 2).getByLabel("Author").fill("Typed in");
+  await queueAi(request, { delay_ms: 1000 }, { delay_ms: 4000 }); // the retake, then the scan
+  const sent = page.waitForRequest((call) => call.method() === "POST" && call.url().includes("/api/"));
+  await row(page, 1).getByLabel("New photo of row 1").setInputFiles(await photo({ text: "n" }));
+  await sent;
+  const answered = page.waitForResponse((reply) => reply.url().endsWith("/api/classify"));
+  await button(page, "Continue scan").click();
+  await answered; // the retake is done, the scan is not
+  await expect(page.getByText(/^Reading \d/)).toBeVisible();
+  await expect(row(page, 1).getByLabel("Title")).toHaveValue(/^Title /);
+  await expect(row(page, 1).getByRole("button", { name: "Enlarge the photo of row 1" })).toBeVisible();
+  await expect(row(page, 2).getByLabel("Title")).toHaveValue(/^Title /);
+  await expect(row(page, 2).getByLabel("Author")).toHaveValue("Typed in");
+  await expect(row(page, 3).getByLabel("Title")).toHaveValue(/^Title /);
+  await expect(button(page, "3 books")).toBeVisible();
+  await expect(page.getByText("to check")).toHaveCount(0);
+});
+
 /** The button of the message may belong to a table that is no longer on the screen. */
 test("Try again after coming back sorts the text of now", async ({ page, request }) => {
   await open(page, [good({ title: "One" })]);
