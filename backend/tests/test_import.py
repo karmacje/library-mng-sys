@@ -1,5 +1,6 @@
 import json
 import logging
+import re
 import time
 from datetime import date
 from io import BytesIO
@@ -288,6 +289,37 @@ def test_lists_below_each_other(owner):
     # Books can have such names.
     [(_, books)] = read(sheet_file(head, ["Title", "Ann"], ["The Book Title", "Ben"]))
     assert [book["title"] for book in books] == ["Title", "The Book Title"]
+
+
+def test_empty_rows_are_not_read(monkeypatch):
+    """Thousands of empty rows below the books cost no time. A gap between books is no end."""
+    rows = [("Oak", "Ann"), *[()] * 30, ("Elm", "Ben", None, 2)]
+    file = workbook({"A": {"Manga": rows, "Graphics": rows[:1]}})
+    sheet = "xl/worksheets/sheet1.xml"
+    tail = b"".join(b'<row r="%d"><c r="B%d" s="0"/></row>' % (n, n) for n in range(35, 3000))
+    filled = replaced(file, sheet, lambda xml: xml.replace(b"</sheetData>", tail + b"</sheetData>"))
+
+    def rows_of(data):
+        return [[row["row"] for row in block["rows"]] for block in imports.load(body(data))[0]]
+
+    expected = read(file)
+    assert [book["title"] for book in expected[0][1]] == ["Oak", "Elm"]
+    assert rows_of(file) == [[3, 34], [3]]
+    # Where the last row is not certain, all of them are read.
+    for change in (
+        lambda xml: re.sub(rb"<(/?)(?=\w)", rb"<\1x:", xml).replace(b"xmlns=", b"xmlns:x="),
+        lambda xml: re.sub(rb'<row r="(\d+)"', rb"<row r='\1'", xml),
+        lambda xml: xml.replace(b'<row r="2"', b"<row"),
+        lambda xml: xml.replace(b"<v>", b"<v\n>"),
+        lambda xml: (
+            b'<?xml version="1.0" encoding="UTF-16"?>'.decode().encode("utf-16")
+            + re.sub(rb"<\?.*?\?>", b"", xml).decode().encode("utf-16-le")
+        ),
+    ):
+        data = replaced(filled, sheet, change)
+        assert (read(data), rows_of(data)) == (expected, [[3, 34], [3]])
+    monkeypatch.setattr(imports, "MAX_ROWS", 34)
+    assert (read(filled), rows_of(filled)) == (expected, [[3, 34], [3]])
 
 
 def test_error_values(owner):

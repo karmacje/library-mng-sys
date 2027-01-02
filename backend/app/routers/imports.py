@@ -28,7 +28,7 @@ log = logging.getLogger("app")
 router = APIRouter(prefix="/api/import", dependencies=[Depends(require_owner)])
 
 MAX_UNPACKED = 50 * 1024 * 1024
-MAX_ROWS = 100_000  # Empty ones count: each costs time to read.
+MAX_ROWS = 100_000  # Empty ones above the last value count: each costs time to read.
 MAX_COLUMNS = 200
 MAX_BOOKS = 20_000
 MAX_COPIES = 1_000_000
@@ -39,6 +39,9 @@ TITLE_HEADERS = {"book title", "book titles", "booktitle", "booktitles", "title 
 _TITLE = re.compile(r"(?<!sub)(?<!sub[ -])title")
 _COPIES = re.compile(r"(\d{1,9})\s*(copy|copies|pcs?\.?)?", re.IGNORECASE)
 _VOLUME = re.compile(r"(v(?:ol(?:ume)?)?\.?)\s*(\d{1,4})", re.IGNORECASE)
+_ROW_NUMBER = re.compile(rb'<row\s[^>]*?(?<=\s)r="(\d+)"')
+# Names with a prefix, or a line break in the tag. Excel and Google Sheets write neither.
+_OTHER_XML = re.compile(rb":(?:row|v|is)[\s>/]|<(?:v|is)[\t\r\n]")
 _DASHES = re.compile(r"[-\u2013\u2014]+")
 
 
@@ -244,6 +247,18 @@ def read_file(data: bytes) -> tuple[list[dict[str, Any]], list[dict[str, str]]]:
         raise _refuse("This Excel file is damaged or cannot be read.") from None
 
 
+def _last_row(sheet: Any) -> int | None:
+    """The last row with a value: below it there can be thousands of empty ones. None if unsure."""
+    with sheet._get_source() as source:
+        xml = source.read()
+    end = max(xml.rfind(tag) for tag in (b"<v>", b"<v ", b"<is>", b"<is "))
+    numbers = _ROW_NUMBER.findall(xml, 0, max(end, 0))
+    # A row without a number would make the others wrong.
+    if not numbers or len(numbers) != xml.count(b"<row", 0, end) or _OTHER_XML.search(xml):
+        return None
+    return max(map(int, numbers))
+
+
 def _read(data: bytes) -> tuple[list[dict[str, Any]], list[dict[str, str]]]:
     with ZipFile(BytesIO(data)) as archive:
         # Reading never goes past the size stated here.
@@ -260,12 +275,13 @@ def _read(data: bytes) -> tuple[list[dict[str, Any]], list[dict[str, str]]]:
         above: tuple = ()
         used = False
         for number, row in enumerate(
-            sheet.iter_rows(max_col=MAX_COLUMNS, values_only=True), start=1
+            sheet.iter_rows(max_row=_last_row(sheet), max_col=MAX_COLUMNS, values_only=True),
+            start=1,
         ):
             seen += 1
             if seen > MAX_ROWS:
                 raise _refuse(
-                    "This file has too many rows. 100,000 is the most, empty ones included."
+                    "This file has too many rows. 100,000 is the most, with the empty ones between."
                 )
             if not blocks:
                 used = used or any(value is not None for value in row)
