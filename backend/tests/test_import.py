@@ -1,3 +1,4 @@
+import json
 import logging
 import time
 from datetime import date
@@ -48,15 +49,41 @@ def replaced(data, part, change):
     return file.getvalue()
 
 
-def preview(client, data):
-    reply = client.post("/api/import/preview", content=data)
+def body(data, *fixes):
+    return json.dumps({"fixes": fixes}).encode() + b"\n" + data
+
+
+def post(client, content):
+    """As the browser sends it."""
+    headers = {"Content-Type": "application/octet-stream"}
+    return client.post("/api/import/preview", content=content, headers=headers)
+
+
+def preview(client, data, *fixes):
+    reply = post(client, body(data, *fixes))
     assert reply.status_code == 200, reply.text
     return reply.json()
 
 
-def send(client, data, *homes, import_id=None):
+def send(client, data, *homes, import_id=None, fixes=()):
     params = {"import_id": import_id or str(uuid4()), "subgenre_id": homes}
-    return client.post("/api/import", params=params, content=data)
+    headers = {"Content-Type": "application/octet-stream"}
+    return client.post("/api/import", params=params, content=body(data, *fixes), headers=headers)
+
+
+def issues(reply, *kinds):
+    """The rows and the words of these kinds: `[(kind, [Excel row], text)]`."""
+    return [
+        (issue["kind"], [row["row"] for row in issue["rows"]], issue.get("text"))
+        for issue in reply["issues"]
+        if issue["kind"] in kinds
+    ]
+
+
+def read(file):
+    """The lists of the file with the books that can be imported."""
+    blocks, _ = imports.load(body(file))
+    return [(block["heading"], imports._books(block)) for block in blocks]
 
 
 def imported(reply):
@@ -91,10 +118,10 @@ FILE = {
 def test_preview(owner, admin):
     file = workbook(FILE)
     reply = preview(owner, file)
-    keys = "heading subgenre_id rows new in_catalog repeated problems".split()
+    keys = "heading subgenre_id rows new in_catalog repeated problems skipped".split()
     assert [tuple(block[key] for key in keys) for block in reply["blocks"]] == [
-        ("Speculative Fiction (Fantasy, Horror)", SPECULATIVE, 4, 2, 0, 0, 2),
-        ("Manga", MANGA, 3, 1, 0, 0, 2),
+        ("Speculative Fiction (Fantasy, Horror)", SPECULATIVE, 4, 2, 0, 0, 2, 0),
+        ("Manga", MANGA, 3, 1, 0, 0, 2, 0),
         (
             "Early Children's Books",
             EARLY,
@@ -103,8 +130,9 @@ def test_preview(owner, admin):
             0,
             1,
             0,
+            0,
         ),  # The app writes it with another apostrophe.
-        ("Something else", None, 1, 1, 0, 0, 0),
+        ("Something else", None, 1, 1, 0, 0, 0, 0),
     ]
     assert [block["tab"] for block in reply["blocks"]] == [
         "FICTION ",
@@ -113,16 +141,14 @@ def test_preview(owner, admin):
         "CHILDREN",
     ]
     assert reply["copies"] == 1 + 2 + 3 + 4 + 1 + 1
-    assert [(p["heading"], p["row"], p["reason"].split(".")[0]) for p in reply["problems"]] == [
-        ("Manga", 4, "Copies is not a whole number from 1 to 1,000,000"),
-        ("Speculative Fiction (Fantasy, Horror)", 5, "The title is missing"),
-        ("Manga", 5, "Copies is not a whole number from 1 to 1,000,000"),
-        (
-            "Speculative Fiction (Fantasy, Horror)",
-            6,
-            "The title, author or publisher is a date",
-        ),
+    assert issues(reply, "title", "text", "copies") == [
+        ("title", [5], "The title is missing."),
+        ("text", [6], "The title is the date December 6, 2026, and not a text."),
+        ("copies", [4], "Copies is “V. 1”, and not a whole number from 1 to 1,000,000."),
+        ("copies", [5], "Copies is “1.5”, and not a whole number from 1 to 1,000,000."),
     ]
+    assert reply["tabs"] == []  # An empty one is no problem.
+    assert reply["no_publisher"] == 6
 
     homes = [block["subgenre_id"] or MANGA for block in reply["blocks"]]
     assert imported(send(owner, file, *homes)) == {"books": 5, "copies": 12, "in_catalog": 0}
@@ -154,8 +180,9 @@ def test_columns_and_texts(owner):
         1,
         1,
     )
-    assert [(p["tab"], p["row"]) for p in reply["problems"]] == [("Notes", None), ("Manga", 2)]
-    assert "at most 1,000 characters" in reply["problems"][1]["reason"]
+    assert [tab["tab"] for tab in reply["tabs"]] == ["Notes"]
+    [issue] = issues(reply, "title", "text", "copies")
+    assert issue == ("text", [2], "The author holds at most 1,000 characters.")
 
 
 def test_preview_writes_nothing(owner, admin):
@@ -234,17 +261,13 @@ def test_title_headers(owner):
             ["BOOK TITLE", "AUTHOR", None, name, "AUTHOR", "COPIES"],
             ["One", "Ann", None, "Two", "Ben", 3],
         )
-        blocks, problems = imports.read_file(file)
-        assert [(b["heading"], b["books"]) for b in blocks] == [
+        assert read(file) == [
             ("Manga", [{"title": "One", "author": "Ann", "publisher": "", "copies": 1}]),
             ("Graphics", [{"title": "Two", "author": "Ben", "publisher": "", "copies": 3}]),
         ], name
-        assert problems == []
     # A subtitle belongs to the book beside it.
-    blocks, _ = imports.read_file(
-        sheet_file(["BOOK TITLE", "SUBTITLE", "AUTHOR"], ["One", "Two", "Ann"])
-    )
-    assert [b["books"][0]["author"] for b in blocks] == ["Ann"]
+    [(_, books)] = read(sheet_file(["BOOK TITLE", "SUBTITLE", "AUTHOR"], ["One", "Two", "Ann"]))
+    assert books[0]["author"] == "Ann"
 
 
 def test_lists_below_each_other(owner):
@@ -252,7 +275,7 @@ def test_lists_below_each_other(owner):
     below = [["Manga"], head, ["One", "Ann"], ["Graphics"]]
     for second in (head, ["Book titles:"], ["TITLE", "AUTHOR"]):
         file = sheet_file(*below, second, ["Two", "Ben"])
-        error = refused(owner.post("/api/import/preview", content=file), 422, "invalid_input")
+        error = refused(post(owner, body(file)), 422, "invalid_input")
         assert error["message"] == (
             "Another list starts in row 5 of the tab Shelf. "
             "Put it beside the first one or in its own tab."
@@ -260,11 +283,11 @@ def test_lists_below_each_other(owner):
     lower = sheet_file(
         [*head, None, None], ["One", "Ann", None, "BOOK TITLE"], [None, None, None, "Two"]
     )
-    error = refused(owner.post("/api/import/preview", content=lower), 422, "invalid_input")
+    error = refused(post(owner, body(lower)), 422, "invalid_input")
     assert "row 2 of the tab Shelf" in error["message"]
     # Books can have such names.
-    blocks, _ = imports.read_file(sheet_file(head, ["Title", "Ann"], ["The Book Title", "Ben"]))
-    assert [book["title"] for book in blocks[0]["books"]] == ["Title", "The Book Title"]
+    [(_, books)] = read(sheet_file(head, ["Title", "Ann"], ["The Book Title", "Ben"]))
+    assert [book["title"] for book in books] == ["Title", "The Book Title"]
 
 
 def test_error_values(owner):
@@ -273,10 +296,11 @@ def test_error_values(owner):
     file = sheet_file(["BOOK TITLE", "AUTHOR", "PUBLISHER", "COPIES"], ["Good"], *rows)
     reply = preview(owner, file)
     assert (reply["blocks"][0]["new"], reply["blocks"][0]["problems"]) == (1, 28)
-    assert [p["reason"] for p in reply["problems"][:4]] == [
-        *["The title, author or publisher is the Excel error #N/A."] * 3,
-        "Copies is not a whole number from 1 to 1,000,000.",
+    texts = [text for _, _, text in issues(reply, "text", "copies")]
+    assert texts[:3] == [
+        f"The {name} is the Excel error #N/A." for name in ("title", "author", "publisher")
     ]
+    assert texts[21] == "Copies is “#N/A”, and not a whole number from 1 to 1,000,000."
 
 
 def test_all_or_nothing(owner, owner_db, admin):
@@ -316,8 +340,7 @@ def test_ten_thousand(owner, admin):
     )
     assert sum(block["new"] for block in preview(owner, file)["blocks"]) == 10_000
 
-    blocks, _ = imports.read_file(file)
-    items = [book | {"subgenre_id": MANGA} for block in blocks for book in block["books"]]
+    items = [book | {"subgenre_id": MANGA} for _, books in read(file) for book in books]
     started = time.monotonic()
     done = pg.PgDb(_url(admin), pg.OWNER_TOKEN).rpc(
         "import_books", {"p_import": str(uuid4()), "p_items": items}
@@ -367,20 +390,20 @@ def test_bad_files(owner, monkeypatch, caplog):
         workbook({"A": {"Manga": []}}): "No books were found",
     }
     for file, words in files.items():
-        error = refused(owner.post("/api/import/preview", content=file), 422, "invalid_input")
+        error = refused(post(owner, body(file)), 422, "invalid_input")
         assert words in error["message"]
         refused(send(owner, file, MANGA), 422, "invalid_input")
-    refused(owner.post("/api/import/preview", content=bytes(4 * 1024 * 1024 + 1)), 413, "too_large")
+    refused(post(owner, bytes(4 * 1024 * 1024 + 1)), 413, "too_large")
 
     three = workbook({"A": {"Manga": [("Secret title",)] * 3}})
     monkeypatch.setattr(imports, "MAX_BOOKS", 2)
-    error = refused(owner.post("/api/import/preview", content=three), 422, "invalid_input")
+    error = refused(post(owner, body(three)), 422, "invalid_input")
     assert "too many books" in error["message"]
     monkeypatch.setattr(imports, "MAX_ROWS", 4)
-    error = refused(owner.post("/api/import/preview", content=three), 422, "invalid_input")
+    error = refused(post(owner, body(three)), 422, "invalid_input")
     assert "too many rows" in error["message"]
     with caplog.at_level(logging.DEBUG):
-        owner.post("/api/import/preview", content=good)
+        post(owner, body(good))
         send(owner, good, MANGA)
     assert "route=/api/import/preview" in caplog.text
     assert "Dune" not in caplog.text
@@ -389,6 +412,6 @@ def test_bad_files(owner, monkeypatch, caplog):
 def test_owner_only(demo, stranger, admin):
     file = workbook({"A": {"Manga": [("Dune",)]}})
     for client, status in ((demo, 401), (stranger, 403)):
-        refused(client.post("/api/import/preview", content=file), status, "unauthenticated")
+        refused(post(client, body(file)), status, "unauthenticated")
         refused(send(client, file, MANGA), status, "unauthenticated")
     assert counts(admin) == (0, 0, 0)

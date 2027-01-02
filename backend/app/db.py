@@ -39,6 +39,8 @@ def map_error(code: str | None, detail: str | None = None) -> AppError:
         return AppError("duplicate", items=json.loads(detail or "[]"))
     if code == "42501":
         return AppError("unauthenticated", "This account is not the owner.", status=403)
+    if code == "LK005":
+        return AppError("invalid_input", "This import was removed. Choose the file again.")
     return AppError(_CODES.get(str(code), "database_unavailable"))
 
 

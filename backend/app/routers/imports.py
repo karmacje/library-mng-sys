@@ -1,7 +1,9 @@
-"""Imports the books of an Excel file (IM-4)."""
+"""Imports the books of an Excel file, and removes an import again (IM-4 to IM-6)."""
 
+import json
 import logging
 import re
+from collections import Counter
 from datetime import date, time, timedelta
 from io import BytesIO
 from typing import IO, Annotated, Any
@@ -10,14 +12,17 @@ from xml.parsers.expat import ExpatError, ParserCreate
 from zipfile import BadZipFile, ZipFile
 
 from fastapi import APIRouter, Depends, Query, Request
+from fastapi.exceptions import RequestValidationError
 from openpyxl import load_workbook
 from openpyxl.cell.cell import ERROR_CODES
+from pydantic import Field, StrictBool, StrictInt, ValidationError
 
 from app.auth import require_owner
 from app.db import Db, get_db
 from app.errors import AppError
+from app.import_check import find_issues
 from app.routers.classify import book_match
-from app.schemas import clean_text
+from app.schemas import Model, Text, clean_text
 
 log = logging.getLogger("app")
 router = APIRouter(prefix="/api/import", dependencies=[Depends(require_owner)])
@@ -27,18 +32,34 @@ MAX_ROWS = 100_000  # Empty ones count: each costs time to read.
 MAX_COLUMNS = 200
 MAX_BOOKS = 20_000
 MAX_COPIES = 1_000_000
-MAX_LISTED = 200  # Problems in one reply. The numbers count them all.
 TEXTS = ("title", "author", "publisher")
 HEADERS = ("author", "publisher", "copies")
 # These cannot be the title of a real book. "Title" alone can.
 TITLE_HEADERS = {"book title", "book titles", "booktitle", "booktitles", "title of book"}
 _TITLE = re.compile(r"(?<!sub)(?<!sub[ -])title")
 _COPIES = re.compile(r"(\d{1,9})\s*(copy|copies|pcs?\.?)?", re.IGNORECASE)
+_VOLUME = re.compile(r"(v(?:ol(?:ume)?)?\.?)\s*(\d{1,4})", re.IGNORECASE)
 _DASHES = re.compile(r"[-\u2013\u2014]+")
 
 
 class Problem(Exception):
-    """Why a row cannot be imported, in words for the owner."""
+    """Why a row cannot be imported, in words for the owner, with a suggestion if there is one."""
+
+    def __init__(self, text: str, fix: dict[str, Any] | None = None) -> None:
+        super().__init__(text)
+        self.fix = fix
+
+
+class Fix(Model):
+    """What the owner changed in one row. A field may be left out, but not null."""
+
+    block: Annotated[StrictInt, Field(ge=0)]
+    row: Annotated[StrictInt, Field(ge=1)]
+    title: Text = None
+    author: Text = None
+    publisher: Text = None
+    copies: Annotated[StrictInt, Field(ge=1, le=MAX_COPIES)] = None
+    skip: StrictBool = False
 
 
 def _refuse(message: str) -> AppError:
@@ -46,44 +67,113 @@ def _refuse(message: str) -> AppError:
 
 
 async def _body(request: Request) -> bytes:
-    """The file itself. `RequestMiddleware` has already refused more than 4 MB."""
+    """The fixes and the file. `RequestMiddleware` has already refused more than 4 MB."""
     return await request.body()
 
 
-def _text(value: Any) -> str:
+def _few(pairs: list[tuple]) -> dict:
+    """Refuses absurdly many unknown fields: each one costs a whole error."""
+    if len(pairs) > 20:
+        raise ValueError
+    return dict(pairs)
+
+
+def _fixes(line: bytes) -> list[Fix]:
+    try:
+        sent = json.loads(line, object_pairs_hook=_few)
+    except ValueError, RecursionError:
+        sent = None
+    if not isinstance(sent, dict) or set(sent) != {"fixes"} or not isinstance(sent["fixes"], list):
+        raise _refuse("The request is not complete. Reload the page and choose the file again.")
+    if len(sent["fixes"]) > MAX_BOOKS:
+        raise _refuse("These are too many changes. 20,000 is the most.")
+    try:
+        # One by one, so that it stops at the first wrong one.
+        return [Fix.model_validate(fix) for fix in sent["fixes"]]
+    except ValidationError as error:
+        raise RequestValidationError(error.errors()) from None
+
+
+def _text(name: str, value: Any, years: Counter[int]) -> str:
     """One line without extra spaces. A dash alone means that there is nothing."""
     if value is None:
         return ""
     if value in ERROR_CODES:
-        raise Problem(f"The title, author or publisher is the Excel error {value}.")
-    if isinstance(value, date | time | timedelta):
-        raise Problem("The title, author or publisher is a date. Write it as text.")
+        raise Problem(f"The {name} is the Excel error {value}.")
+    if isinstance(value, date):
+        day = f"{value:%B} {value.day}"
+        # Excel adds the year in which it was typed. Another one may belong to the title.
+        typed = value.year >= date.today().year - 1 or years[value.year] > 1
+        fix = {"title": day if typed else f"{day}, {value.year}"} if name == "title" else None
+        raise Problem(f"The {name} is the date {day}, {value.year}, and not a text.", fix)
+    if isinstance(value, time | timedelta):
+        raise Problem(f"The {name} is a time, and not a text.")
     if isinstance(value, float) and value.is_integer():
         value = int(value)
     try:
         text = clean_text(" ".join(str(value).split()))
     except ValueError as error:
-        raise Problem(f"The title, author or publisher {error}.") from None
+        raise Problem(f"The {name} {error}.") from None
     return "" if _DASHES.fullmatch(text) else text
 
 
-def _copies(value: Any) -> int:
+def _readable(value: Any) -> str:
+    """What the owner sees of a text that cannot be imported."""
+    try:
+        return "" if value in ERROR_CODES else clean_text(str(value)[:1000])
+    except ValueError:
+        return ""
+
+
+def _copies(value: Any, title: str) -> int:
     """A blank cell is one copy. "2 copies" and "2 pcs" are 2."""
     try:
-        text = _text(value) or "1"
+        text = _text("copies", value, Counter()) or "1"
     except Problem:
         text = ""
     found = _COPIES.fullmatch(text)
-    if not found or not 1 <= int(found[1]) <= MAX_COPIES:
-        raise Problem("Copies is not a whole number from 1 to 1,000,000.")
-    return int(found[1])
+    if found and 1 <= int(found[1]) <= MAX_COPIES:
+        return int(found[1])
+    fix = None
+    if volume := _VOLUME.fullmatch(text):
+        name = f"{volume[1]} {volume[2]}"
+        if not title.casefold().endswith(name.casefold()):
+            title = f"{title} {name}"
+        fix = {"title": title, "copies": 1} if len(title) <= 1000 else None
+    shown = text or " ".join(str(value).split())
+    raise Problem(
+        f"Copies is \u201c{shown[:50]}\u201d, and not a whole number from 1 to 1,000,000.", fix
+    )
 
 
-def _book(cells: dict[str, Any]) -> dict[str, Any]:
-    book = {name: _text(cells.get(name)) for name in TEXTS}
-    if not book_match(book["title"]):
-        raise Problem("The title is missing.")
-    return book | {"copies": _copies(cells.get("copies"))}
+def _book(cells: dict[str, Any], years: Counter[int]) -> dict[str, Any]:
+    """A row as it would be imported. With a `problem` it cannot be imported."""
+    book: dict[str, Any] = {"copies": None, "problem": None}
+    wrong = []
+    for name in TEXTS:
+        try:
+            book[name] = _text(name, cells.get(name), years)
+        except Problem as problem:
+            value = cells[name]
+            book[name] = "" if isinstance(value, date | time | timedelta) else _readable(value)
+            wrong.append((name, problem))
+    kind = "text"
+    if not book_match(book["title"]) and "title" not in dict(wrong):
+        kind, wrong = "title", [("title", Problem("The title is missing."))]
+    if not wrong:
+        try:
+            book["copies"] = _copies(cells.get("copies"), book["title"])
+        except Problem as problem:
+            kind, wrong = "copies", [("copies", problem)]
+    if wrong:
+        text = " ".join(str(problem) for _, problem in wrong)
+        fix = wrong[0][1].fix if len(wrong) == 1 else None
+        book["problem"] = {"kind": kind, "text": text, "fix": fix}
+    return book
+
+
+def _key(book: dict[str, Any]) -> tuple[str, ...]:
+    return tuple(book_match(book[name]) for name in TEXTS)
 
 
 def _title_header(row: tuple, used: set[int]) -> bool:
@@ -116,7 +206,7 @@ def _blocks(tab: str, heads: tuple, names: tuple) -> list[dict[str, Any]]:
                 columns.setdefault(fields[i], i)
         above = [str(h).strip() for h in heads[before + 1 : start + 1] if h is not None]
         heading = next((h for h in reversed(above) if h), tab)
-        blocks.append({"tab": tab, "heading": heading, "columns": columns, "rows": 0, "books": []})
+        blocks.append({"tab": tab, "heading": heading, "columns": columns, "rows": []})
     return blocks
 
 
@@ -135,8 +225,8 @@ def _no_entities(xml: IO[bytes]) -> None:
         raise _refuse("This Excel file is damaged or cannot be read.")
 
 
-def read_file(data: bytes) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
-    """The lists of the file, in its order, and the rows that cannot be imported."""
+def read_file(data: bytes) -> tuple[list[dict[str, Any]], list[dict[str, str]]]:
+    """The lists of the file with their rows as they are, and the tabs that are left out."""
     try:
         return _read(data)
     except AppError:
@@ -154,7 +244,7 @@ def read_file(data: bytes) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
         raise _refuse("This Excel file is damaged or cannot be read.") from None
 
 
-def _read(data: bytes) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+def _read(data: bytes) -> tuple[list[dict[str, Any]], list[dict[str, str]]]:
     with ZipFile(BytesIO(data)) as archive:
         # Reading never goes past the size stated here.
         if sum(part.file_size for part in archive.infolist()) > MAX_UNPACKED:
@@ -162,8 +252,8 @@ def _read(data: bytes) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
         for part in archive.namelist():
             with archive.open(part) as xml:
                 _no_entities(xml)
-    found, problems = [], []
-    seen = 0
+    found, tabs = [], []
+    seen = books = 0
     for sheet in load_workbook(BytesIO(data), read_only=True, data_only=True).worksheets:
         sheet.reset_dimensions()  # The stated size can be too small.
         blocks: list[dict[str, Any]] = []
@@ -192,22 +282,67 @@ def _read(data: bytes) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
                 cells = {name: row[i] for name, i in block["columns"].items()}
                 if all(value is None or not str(value).strip() for value in cells.values()):
                     continue
-                block["rows"] += 1
-                try:
-                    block["books"].append(_book(cells))
-                except Problem as problem:
-                    where = {"tab": sheet.title, "heading": block["heading"], "row": number}
-                    problems.append(where | {"reason": str(problem)})
+                books += 1
+                if books > MAX_BOOKS:
+                    raise _refuse("This file has too many books. 20,000 rows is the most.")
+                block["rows"].append({"row": number, "cells": cells})
         if used and not blocks:
             reason = "This tab has no column BOOK TITLE, so it is left out."
-            # First, so that it is always among those that are listed.
-            problems.insert(0, {"tab": sheet.title, "heading": None, "row": None, "reason": reason})
+            tabs.append({"tab": sheet.title, "reason": reason})
         found += [block for block in blocks if block["rows"]]
     if not found:
         raise _refuse("No books were found. A list needs a column with the name BOOK TITLE.")
-    if sum(len(block["books"]) for block in found) > MAX_BOOKS:
-        raise _refuse("This file has too many books. 20,000 rows is the most.")
-    return found, problems
+    return found, tabs
+
+
+def load(body: bytes) -> tuple[list[dict[str, Any]], list[dict[str, str]]]:
+    """The fixes, a line break, and the file. The preview and the import both use this, so the
+    import writes what the preview counted."""
+    line, _, data = body.partition(b"\n")
+    fixes = _fixes(line)
+    blocks, tabs = read_file(data)
+    years = Counter(
+        value.year
+        for block in blocks
+        for row in block["rows"]
+        for value in row["cells"].values()
+        if isinstance(value, date)
+    )
+    fix_of = {(fix.block, fix.row): fix.model_dump(exclude_unset=True) for fix in fixes}
+    if len(fix_of) < len(fixes):
+        raise _refuse("Two changes are for the same row. Reload the page.")
+    for i, block in enumerate(blocks):
+        for row in block["rows"]:
+            fix = fix_of.pop((i, row["row"]), {})
+            cells = row.pop("cells")
+            row |= _book(cells | fix, years) | {"block": i, "skip": fix.get("skip", False)}
+            row["key"] = _key(row)
+            old = _book(cells, years) if fix else row
+            # For the checks: the row as the file has it, or None if it cannot be imported.
+            row["was"] = None if old["problem"] else _key(old)
+            row["author_fixed"] = "author" in fix
+    if fix_of:
+        block, number = next(iter(fix_of))
+        raise _refuse(
+            f"Row {number} of list {block + 1} is changed, but it is not in this file. "
+            "Choose the file again."
+        )
+    return blocks, tabs
+
+
+def _loaded(
+    body: Annotated[bytes, Depends(_body)],
+) -> tuple[list[dict[str, Any]], list[dict[str, str]]]:
+    return load(body)
+
+
+def _books(block: dict[str, Any]) -> list[dict[str, Any]]:
+    """The rows that are imported."""
+    return [
+        {name: row[name] for name in (*TEXTS, "copies")}
+        for row in block["rows"]
+        if not row["skip"] and not row["problem"]
+    ]
 
 
 def _home(heading: str, subgenres: dict[str, str | None]) -> str | None:
@@ -219,54 +354,75 @@ def _name(text: str) -> str:
     return book_match(text.replace("\u2019", "'"))
 
 
+File = Annotated[tuple[list[dict[str, Any]], list[dict[str, str]]], Depends(_loaded)]
+Database = Annotated[Db, Depends(get_db)]
+
+
 @router.post("/preview")
-def preview(
-    data: Annotated[bytes, Depends(_body)], db: Annotated[Db, Depends(get_db)]
-) -> dict[str, Any]:
-    """What an import would do. Writes nothing."""
-    blocks, problems = read_file(data)
+def preview(file: File, db: Database) -> dict[str, Any]:
+    """What an import would do, and what may be wrong in the file. Writes nothing."""
+    blocks, tabs = file
     subgenres: dict[str, str | None] = {}
     for genre in db.rpc("get_taxonomy")["genres"]:
         for sub in genre["subgenres"]:
             name = _name(sub["name"])
             # A name that two genres use says nothing.
             subgenres[name] = None if name in subgenres else sub["id"]
-    books = [book for block in blocks for book in block["books"]]
+    lists = [_books(block) for block in blocks]
+    books = [book for books in lists for book in books]
     matches = iter(enumerate(db.rpc("match_books", {"p_items": books}), start=1))
     lines = []
     copies = 0
-    for block in blocks:
+    for block, books_here in zip(blocks, lists, strict=True):
         line = {"new": 0, "in_catalog": 0, "repeated": 0}
-        for book, (number, (first, known)) in zip(block["books"], matches, strict=False):
+        for book, (number, (first, known)) in zip(books_here, matches, strict=False):
             line["repeated" if first < number else "in_catalog" if known else "new"] += 1
             copies += 0 if known else book["copies"]
+        skipped = sum(row["skip"] for row in block["rows"])
         lines.append(
             {
                 "tab": block["tab"],
                 "heading": block["heading"],
                 "subgenre_id": _home(block["heading"], subgenres),
-                "rows": block["rows"],
+                "rows": len(block["rows"]),
                 **line,
-                "problems": block["rows"] - len(block["books"]),
+                "problems": len(block["rows"]) - len(books_here) - skipped,
+                "skipped": skipped,
             }
         )
-    return {"blocks": lines, "copies": copies, "problems": problems[:MAX_LISTED]}
+    return {
+        "blocks": lines,
+        "copies": copies,
+        "tabs": tabs,
+        "issues": find_issues(blocks),
+        "no_publisher": sum(not book["publisher"] for book in books),
+    }
 
 
 @router.post("")
 def import_file(
     import_id: UUID,
     subgenre_id: Annotated[list[UUID], Query()],
-    data: Annotated[bytes, Depends(_body)],
-    db: Annotated[Db, Depends(get_db)],
+    file: File,
+    db: Database,
 ) -> dict[str, Any]:
     """`subgenre_id` is given once per block, in the order of the preview."""
-    blocks, _ = read_file(data)
+    blocks, _ = file
     if len(subgenre_id) != len(blocks):
         raise _refuse("The file has changed since the preview. Choose it again.")
     items = [
         book | {"subgenre_id": str(home)}
         for block, home in zip(blocks, subgenre_id, strict=True)
-        for book in block["books"]
+        for book in _books(block)
     ]
     return db.rpc("import_books", {"p_import": str(import_id), "p_items": items})
+
+
+@router.get("")
+def list_imports(db: Database) -> dict[str, Any]:
+    return db.rpc("list_imports")
+
+
+@router.delete("/{id}")
+def remove_import(id: UUID, db: Database) -> dict[str, Any]:
+    return db.rpc("remove_import", {"p_import": str(id)})

@@ -83,10 +83,12 @@ class RequestMiddleware:
                 await reply(scope, receive, watch)
 
         try:
-            body = await _read_body(dict(scope["headers"]), receive)
+            headers = dict(scope["headers"])
+            body = await _read_body(headers, receive)
             if body is None:
                 return
-            if body:
+            # An Excel file, after a line with more fields than any other request may have.
+            if body and headers.get(b"content-type") != b"application/octet-stream":
                 state["request_id"] = _request_id(body)
             await self.app(scope, replay, watch)
         except AppError as error:
