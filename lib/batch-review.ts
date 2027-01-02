@@ -51,7 +51,7 @@ function change(batch: Batch, action: Action): Batch {
     case "review/edit":
       return withRow(batch, action.id, (row) => edit(row, action.changes));
     case "review/copies":
-      return withRow(batch, action.id, (row) => ({ ...row, copies: action.copies }), false);
+      return withRow(batch, action.id, (row) => ({ ...row, copies: action.copies }));
     case "review/genre":
       return withRow(batch, action.id, (row) => {
         if (row.match) return row; // It has the genre of that Book.
@@ -59,10 +59,10 @@ function change(batch: Batch, action: Action): Batch {
         return { ...row, subgenreId, sorted: row.sorted || !!subgenreId, check: without(row.check, "genre") };
       });
     case "review/decide":
-      return withRow(batch, action.id, (row) => ({ ...row, action: action.action }), false);
+      return withRow(batch, action.id, (row) => ({ ...row, action: action.action }));
     case "review/remove": {
       const rows = batch.rows.filter((row) => row.id !== action.id);
-      return rows.length === batch.rows.length ? batch : { ...batch, rows, job: jobWithout(batch, action.id) };
+      return rows.length === batch.rows.length ? batch : { ...batch, rows };
     }
     case "review/restore":
       if (batch.rows.some((row) => row.id === action.row.id)) return batch;
@@ -78,16 +78,13 @@ function change(batch: Batch, action: Action): Batch {
   }
 }
 
-/** `inJob`: an unfinished job with this row would ask for its old self, and is dropped. */
-function withRow(batch: Batch, id: string, update: (row: Row) => Row, inJob = true): Batch {
+function withRow(batch: Batch, id: string, update: (row: Row) => Row): Batch {
   const at = batch.rows.findIndex((row) => row.id === id);
   if (at < 0) return batch;
   const row = update(batch.rows[at]);
-  if (row === batch.rows[at]) return batch;
-  return { ...batch, rows: batch.rows.with(at, row), job: inJob ? jobWithout(batch, id) : batch.job };
+  return row === batch.rows[at] ? batch : { ...batch, rows: batch.rows.with(at, row) };
 }
 
-const jobWithout = ({ job }: Batch, id: string) => (job?.rowIds.includes(id) ? null : job);
 const without = (check: Field[], field: Field) => check.filter((one) => one !== field);
 
 /** A book of the Catalog keeps the genre it has there. */
@@ -155,7 +152,7 @@ export function duplicates(rows: Row[]): Map<string, Twin> {
   return found;
 }
 
-const isBlank = (text: string) => !bookMatch(text);
+export const isBlank = (text: string) => !bookMatch(text);
 const wrongCopies = ({ copies }: Row) => !Number.isInteger(copies) || copies < 1 || copies > MAX_COPIES;
 
 export type Notes = { row?: string; copies?: string } & Partial<Record<Field, string>>;

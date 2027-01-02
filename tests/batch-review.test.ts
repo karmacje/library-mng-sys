@@ -152,17 +152,6 @@ test("the genre", () => {
   expect(run(matched, { type: "review/genre", id: matched.rows[0].id, subgenreId: "fantasy" })).toBe(matched);
 });
 
-test("an unfinished job is dropped when one of its rows changes", () => {
-  const [a, b] = [row(), row({ title: "Emma" })];
-  const job = { requestId: "1", kind: "classify" as const, rowIds: [a.id], skipCache: false };
-  const before = batch([a, b], { job });
-  expect(run(before, { type: "review/edit", id: b.id, changes: { title: "x" } }).job).toBe(job);
-  expect(run(before, { type: "review/copies", id: a.id, copies: 3 }).job).toBe(job);
-  expect(run(before, { type: "review/edit", id: a.id, changes: { title: "x" } }).job).toBeNull();
-  expect(run(before, { type: "review/genre", id: a.id, subgenreId: "manga" }).job).toBeNull();
-  expect(run(before, { type: "review/remove", id: a.id }).job).toBeNull();
-});
-
 test("re-sort", () => {
   const one = row({ check: ["title", "genre"] });
   const sort = (result: ClassifyItem) => run(batch([one]), { type: "review/sorted", row: one, result }).rows[0];
