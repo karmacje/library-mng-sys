@@ -319,21 +319,30 @@ Database `lkks`, version 1.
 - One tab at a time: `navigator.locks` with the owner key. A second tab shows "This batch is open in another tab."
 - Photos without a row are deleted when the page opens.
 
+### Choices made
+
+- Photos that are still being added when **Scan** is tapped go to the next batch. `adding` tells the scan to wait for them.
+- While photos are being added, the browser asks before it closes the page: the rest is not stored yet.
+- A locked tab goes on by itself once the other tab is closed. Signing out in a locked tab also takes the batch away from the other one.
+- A stored batch that cannot be read gives a message with **Try again**. Until then nothing can be added.
+- **Remove** does not ask and has no **Undo**. A second tap within half a second is ignored.
+- **Retake** opens the camera for one photo, and always offers **Upload** too.
+
 ### Checklist
 
-- [ ] Upload of JPG, PNG and WebP; a PDF and a broken photo are refused with their name **(phone)** (`e2e/web/capture.spec.ts::upload types`)
-- [ ] A 4000x3000 photo becomes 896x672 JPEG; a 500 px one is not enlarged; a rotated phone photo is upright; a transparent PNG is on white (`e2e/web/capture.spec.ts::prepared photo`)
-- [ ] The result is always under 600 KB, or refused (`e2e/web/capture.spec.ts::size limit`)
-- [ ] 30 for the owner, 5 for demo; extra ones are counted in the message (`e2e/web/capture.spec.ts::batch limit`)
-- [ ] Camera: capture two, close, and the camera light is off (every track stopped) **(phone)** (`e2e/web/capture.spec.ts::camera`)
-- [ ] Camera refused: message and **Upload** (`e2e/web/capture.spec.ts::no camera`)
-- [ ] Remove and retake; retake keeps the place (`e2e/web/capture.spec.ts::remove and retake`)
-- [ ] Reload with 30 covers: all are back, in order (`e2e/web/drafts.spec.ts::reload keeps photos`)
-- [ ] Owner and demo drafts never mix, nor two owners (`tests/drafts.test.ts::keys are apart`)
-- [ ] Storage full: nothing is lost and the message is shown (`tests/drafts.test.ts::full storage`)
-- [ ] A change just before the page closes is stored (`e2e/web/drafts.spec.ts::last change is kept`)
-- [ ] A second tab cannot change the batch (`e2e/web/drafts.spec.ts::second tab`)
-- [ ] Covers added during a scan go to the next batch (`tests/batch.test.ts::next batch`)
+- [x] Upload of JPG, PNG and WebP; a PDF and a broken photo are refused with their name **(phone)** (`e2e/web/capture.spec.ts::upload types`)
+- [x] A 4000x3000 photo becomes 896x672 JPEG; a 500 px one is not enlarged; a rotated phone photo is upright; a transparent PNG is on white (`e2e/web/capture.spec.ts::prepared photo`)
+- [x] The result is always under 600 KB, or refused (`e2e/web/capture.spec.ts::size limit`)
+- [x] 30 for the owner, 5 for demo; extra ones are counted in the message (`e2e/web/capture.spec.ts::batch limit`)
+- [x] Camera: capture two, close, and the camera light is off (every track stopped) **(phone)** (`e2e/web/capture.spec.ts::camera`)
+- [x] Camera refused: message and **Upload** (`e2e/web/capture.spec.ts::no camera`)
+- [x] Remove and retake; retake keeps the place (`e2e/web/capture.spec.ts::remove and retake`)
+- [x] Reload with 30 covers: all are back, in order (`e2e/web/drafts.spec.ts::reload keeps photos`)
+- [x] Owner and demo drafts never mix, nor two owners (`tests/drafts.test.ts::keys are apart`)
+- [x] Storage full: nothing is lost and the message is shown (`tests/drafts.test.ts::full storage`)
+- [x] A change just before the page closes is stored (`e2e/web/drafts.spec.ts::last change is kept`)
+- [x] A second tab cannot change the batch (`e2e/web/drafts.spec.ts::second tab`)
+- [x] Covers added during a scan go to the next batch (`tests/batch.test.ts::next batch`)
 - [ ] **(live)** Camera, upload from the photo library and reload work on a real iPhone (Safari) and a real Android phone (Chrome)
 
 ---
