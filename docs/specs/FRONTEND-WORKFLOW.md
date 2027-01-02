@@ -184,9 +184,9 @@ What was pushed (commit IDs), which checklist items are open and why, changes to
 
 ## Final check, by the coordinator
 
-- [ ] On a fresh copy of `prototype`: `pnpm check`, `pnpm e2e` and all backend checks pass
-- [ ] Every test named in FRONTEND-SPEC exists, and every item that is not **(live)** is ticked
-- [ ] Each screen looked at once at 390 px and 1280 px, as one app: same buttons, same words, same spacing
-- [ ] The changes read once across features: tokens, drafts of the two modes, requests sent twice, text shown as HTML
+- [x] On a fresh copy of `prototype`: `pnpm check`, `pnpm e2e` and all backend checks pass
+- [x] Every test named in FRONTEND-SPEC exists, and every item that is not **(live)** is ticked
+- [x] Each screen looked at once at 390 px and 1280 px, as one app: same buttons, same words, same spacing
+- [x] The changes read once across features: tokens, drafts of the two modes, requests sent twice, text shown as HTML
 - [ ] No key in any commit, no name but the owner's, and no mention of an AI tool
-- [ ] PARENT-SPEC says what is built, and what is left for live checks
+- [x] PARENT-SPEC says what is built, and what is left for live checks
