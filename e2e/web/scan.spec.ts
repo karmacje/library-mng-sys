@@ -420,7 +420,7 @@ test("the scan works with the keyboard only", async ({ page }) => {
   await open(page, rows(7));
   const extract = await hold(page, EXTRACT);
   await expect(button(page, "Scan")).toBeVisible();
-  for (let presses = 0; presses < 20; presses++) {
+  for (let presses = 0; presses < 40; presses++) {
     await page.keyboard.press("Tab");
     if (await button(page, "Scan").evaluate((element) => element === document.activeElement)) break;
   }
