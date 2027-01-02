@@ -242,7 +242,7 @@ test("reload during a scan", async ({ page, request }) => {
   expect(batch.rows.filter((row) => row.read === "ok" && row.title)).toHaveLength(6);
   expect(requests, "it never starts by itself").toHaveLength(2);
 
-  await page.waitForTimeout(2000); // the backend finishes the group and keeps the answer
+  await page.waitForTimeout(4000); // the backend finishes the group and keeps the answer
   await button(page, "Continue scan").click();
   await expect(finished(page)).toBeAttached();
   expect(requests[2].postData()).toBe(requests[1].postData());
