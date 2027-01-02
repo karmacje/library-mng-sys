@@ -42,6 +42,8 @@ export class BatchStore {
   private writing: Promise<void> = Promise.resolve();
   private adding: Promise<void> = Promise.resolve();
   private timer: ReturnType<typeof setTimeout> | undefined;
+  /** Covers over the limit, in the message that is shown. */
+  private extra = 0;
   /** Set while this tab has the lock. */
   private turn: symbol | null = null;
   /** Exists while the batch may be changed here. Aborted when it is given up or deleted: then no more photos come. */
@@ -232,11 +234,10 @@ export class BatchStore {
     const problems: string[] = [];
     /** The files of each reason. */
     const refused = new Map<string, string[]>();
-    let extra = 0;
     for (const [n, file] of files.entries()) {
       if (ended.aborted) return;
       // Asked each time: **Scan** may have been tapped meanwhile.
-      if ((openBatch(this.state)?.rows.length ?? 0) >= this.limit) extra++;
+      if ((openBatch(this.state)?.rows.length ?? 0) >= this.limit) this.extra++;
       else {
         try {
           const photo = await prepare(file);
@@ -262,8 +263,11 @@ export class BatchStore {
       const known = names.filter(Boolean).join(", ");
       problems.push(known ? `${known}: ${reason}` : reason);
     }
-    if (extra) problems.push(`A batch holds ${this.limit}. ${notAdded(extra)}`);
-    if (problems.length) this.show({ problems: [...new Set([...this.shown.problems, ...problems])] });
+    // One line for all uploads that ran together.
+    const full = `A batch holds ${this.limit}. `;
+    const before = this.shown.problems.filter((problem) => !problem.startsWith(full));
+    if (this.extra) problems.push(full + notAdded(this.extra));
+    if (problems.length) this.show({ problems: [...before, ...problems] });
   }
 
   private added(files: number) {
@@ -330,7 +334,10 @@ export class BatchStore {
     if (!this.shown.problems.length) this.show({ problems: [(error as Error).message] });
   };
 
-  closeProblems = () => this.show({ problems: [] });
+  closeProblems = () => {
+    this.extra = 0;
+    this.show({ problems: [] });
+  };
 }
 
 const elsewhere = () => new ApiError("invalid_input", "This batch is open in another tab.");

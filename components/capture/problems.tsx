@@ -17,8 +17,8 @@ export function Problems() {
   return (
     <Notice tone="error" onClose={close}>
       <ul className="grid gap-1">
-        {problems.map((problem) => (
-          <li key={problem}>{problem}</li>
+        {problems.map((problem, n) => (
+          <li key={n}>{problem}</li>
         ))}
       </ul>
     </Notice>

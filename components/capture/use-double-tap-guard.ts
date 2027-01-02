@@ -9,6 +9,7 @@ export function useDoubleTapGuard() {
     let last: MouseEvent | undefined;
     let closed = false;
     const click = (event: MouseEvent) => {
+      if (event.detail === 0) return; // A key, which has no place.
       const again =
         last &&
         event.timeStamp - last.timeStamp < DOUBLE_TAP &&
