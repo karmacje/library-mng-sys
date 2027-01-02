@@ -37,9 +37,11 @@ const withoutSession = (): State => ({
 });
 
 /** The session that Supabase left in the browser, even if its token is too old by now. */
-function storedOwner(): State | null {
+const storedOwner = () => ownerIn(localStorage.getItem(SESSION_KEY));
+
+function ownerIn(stored: string | null): State | null {
   try {
-    const userId = JSON.parse(localStorage.getItem(SESSION_KEY) ?? "null")?.user?.id;
+    const userId = JSON.parse(stored ?? "null")?.user?.id;
     return typeof userId === "string" ? { mode: "owner", userId } : null;
   } catch {
     return null;
@@ -62,8 +64,8 @@ export let supabase: SupabaseClient | null = null;
 let started = false;
 /** The token of an account while the backend is asked whether it is the owner. */
 let unconfirmed: string | null = null;
-/** Tells the other tabs of this browser. Supabase's own event does not say why a session ended. */
-let tabs: BroadcastChannel | null = null;
+/** Tells the other tabs of this browser who signed out. Supabase's own event does not say why a session ended. */
+let signOuts: BroadcastChannel | null = null;
 
 const client = (auth: SupabaseClientOptions<"public">["auth"]) =>
   createClient(SUPABASE_URL!, SUPABASE_KEY!, {
@@ -76,12 +78,16 @@ const client = (auth: SupabaseClientOptions<"public">["auth"]) =>
 function start() {
   if (started) return;
   started = true;
-  tabs = new BroadcastChannel("lkks-tabs");
-  tabs.onmessage = ({ data }) => {
-    const owner = storedOwner();
-    if (owner) become(owner);
-    else if (data.signedOut === state.userId) set(withoutSession());
+  signOuts = new BroadcastChannel("lkks-sign-out");
+  signOuts.onmessage = ({ data }) => {
+    // Not read from `localStorage`: the message can be here before the change is.
+    if (data === state.userId) set({ mode: "none", userId: null });
   };
+  // Another tab signed in. This event comes when the session can be read here.
+  window.addEventListener("storage", ({ key, newValue }) => {
+    const owner = key === SESSION_KEY && ownerIn(newValue);
+    if (owner) become(owner);
+  });
   if (!canSignIn) return set(withoutSession());
   // Known at once: without a connection Supabase tries for half a minute to renew an old token.
   const owner = storedOwner();
@@ -167,11 +173,10 @@ export async function signIn(email: string, password: string, confirm: () => Pro
   } finally {
     unconfirmed = null;
   }
-  // Supabase reads the stored session each time, so this is all it needs.
+  // Supabase reads the stored session each time, so this is all it needs. The other tabs notice it too.
   localStorage.setItem(SESSION_KEY, JSON.stringify(session));
   const before = state;
   become({ mode: "owner", userId: user.id });
-  tabs?.postMessage("signed in");
   return before.mode === "none" || before.userId === user.id;
 }
 
@@ -191,7 +196,7 @@ export function signOut() {
   localStorage.removeItem(SESSION_KEY);
   localStorage.removeItem(DEMO_KEY);
   set(withoutSession());
-  tabs?.postMessage({ signedOut: userId });
+  signOuts?.postMessage(userId);
   if (typeof token === "string") endOnServer(token);
 }
 

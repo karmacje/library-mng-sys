@@ -17,7 +17,7 @@ export function AccountButton() {
 
 function SignOut() {
   const ownerKey = useOwnerKey();
-  const { state, ready, locked, broken, clear } = useBatch();
+  const { state, ready, locked, broken, adding, clear } = useBatch();
   const [asking, setAsking] = useState(false);
 
   async function leave() {
@@ -29,7 +29,7 @@ function SignOut() {
   async function ask() {
     // The batch may not have been read yet, or it is open in another tab: then look at what is stored.
     const batches = ready && !locked ? state : await readState(ownerKey!).catch(() => null);
-    if (broken || batches?.current.rows.length || batches?.next?.rows.length) setAsking(true);
+    if (broken || adding || batches?.current.rows.length || batches?.next?.rows.length) setAsking(true);
     else await leave();
   }
 

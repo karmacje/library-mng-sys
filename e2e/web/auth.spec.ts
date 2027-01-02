@@ -143,6 +143,27 @@ test("sign-in errors", async ({ page }) => {
   await expect(page).toHaveURL("/scan");
 });
 
+test("a stored session that has grown old is renewed", async ({ page }) => {
+  await mockAuth(page);
+  await page.goto("/");
+  await button(page, "Sign in").click();
+  await send(page);
+  await expect(button(page, "Sign out")).toBeVisible();
+
+  await page.evaluate((key) => {
+    const session = JSON.parse(localStorage.getItem(key)!);
+    localStorage.setItem(key, JSON.stringify({ ...session, expires_at: 1 }));
+  }, SESSION_KEY);
+  const renewal = page.waitForRequest(/grant_type=refresh_token/);
+  const list = page.waitForRequest(TAXONOMY);
+  await page.reload();
+  expect((await renewal).postDataJSON()).toEqual({ refresh_token: "owner-refresh-token" });
+  expect((await list).headers().authorization).toBe("Bearer owner-token");
+  await expect(button(page, "Sign out")).toBeVisible();
+  await expect(alerts(page)).toHaveCount(0);
+  expect(JSON.parse((await stored(page))!).expires_at).toBeGreaterThan(Date.now() / 1000);
+});
+
 test("not the owner", async ({ page }) => {
   await mockAuth(page);
   const ended: string[] = [];
@@ -201,7 +222,7 @@ test("an account that is not confirmed is never stored or shown in another tab",
 
 test("expiry keeps the batch", async ({ page }) => {
   await signIn(page);
-  await seedBatch(page, batch());
+  await seedBatch(page, { ...batch(), phase: "collecting" });
   await openAndExpire(page);
   expect(await drafts(page)).toEqual({ batches: [`owner:${OWNER_ID} current`], photos: 1 });
 
@@ -212,6 +233,7 @@ test("expiry keeps the batch", async ({ page }) => {
   await expect(alerts(page)).toHaveCount(0);
   await expect(page).toHaveURL("/scan");
   expect(await page.evaluate(() => "same" in window)).toBe(true);
+  await expect(page.getByRole("img", { name: "Cover 1" })).toBeVisible();
   expect(await drafts(page)).toEqual({ batches: [`owner:${OWNER_ID} current`], photos: 1 });
 
   // The same when the session turns out to be too old while the page is opened.
@@ -255,6 +277,36 @@ test("sign out clears the batch", async ({ page, context }) => {
     expect(await stored(page)).toBeNull();
     expect(await drafts(page)).toEqual({ batches: [], photos: 0 });
   }
+});
+
+test("sign out from a second tab deletes the batch and closes the first", async ({ page, context }) => {
+  await signIn(page);
+  await seedBatch(page, { ...batch(), phase: "collecting" });
+  await page.goto("/scan");
+  await expect(page.getByRole("img", { name: "Cover 1" })).toBeVisible();
+  const other = await context.newPage();
+  await mockAuth(other);
+  await other.goto("/scan");
+  await expect(other.getByText("This batch is open in another tab.")).toBeVisible();
+
+  await button(other, "Sign out").click();
+  await button(other, "Sign out and delete").click();
+  await expect(button(other, "Try demo")).toBeVisible();
+  await expect(button(page, "Try demo")).toBeVisible();
+  expect(await drafts(other)).toEqual({ batches: [], photos: 0 });
+});
+
+test("sign out while photos are being added leaves nothing behind", async ({ page, photo }) => {
+  await signIn(page);
+  await page.goto("/scan");
+  const large = await photo({ width: 1500, height: 2000, noise: true });
+  await page.locator('input[type="file"]').setInputFiles(Array.from({ length: 8 }, () => large));
+  await expect(page.getByRole("img", { name: "Cover 1" })).toBeVisible();
+  await button(page, "Sign out").click();
+  await button(page, "Sign out and delete").click();
+  await expect(button(page, "Try demo")).toBeVisible();
+  await page.waitForTimeout(2000); // long enough for another photo to be stored, if adding went on
+  expect(await drafts(page)).toEqual({ batches: [], photos: 0 });
 });
 
 test("sign out asks when only the next batch has books", async ({ page }) => {
