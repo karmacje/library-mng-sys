@@ -22,7 +22,8 @@ def photos(client):
 
 def test_storage_policies(admin, db_url):
     bucket = admin.execute(
-        "select public, file_size_limit, allowed_mime_types from storage.buckets where id = 'covers'"
+        "select public, file_size_limit, allowed_mime_types from storage.buckets"
+        " where id = 'covers'"
     )
     assert bucket.fetchone() == (False, 600 * 1024, ["image/jpeg"])
     admin.execute("insert into storage.buckets (id, name) values ('other', 'other')")
