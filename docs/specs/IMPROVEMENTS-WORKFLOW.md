@@ -119,10 +119,10 @@ Tests have no Storage. `tests/bootstrap.sql` gets the smallest `storage` schema 
 
 Checklist:
 
-- [ ] The owner can write and read only below the own folder of `covers`; a stranger and a visitor can do nothing (`test_photos.py::test_storage_policies`)
-- [ ] A save with `photo` gives the Book its path; a second copy adds a second one, oldest first; a repeated save adds none (`test_photos.py::test_photos_of_book`)
-- [ ] The owner can read `receipts` and not write it (`test_db_schema.py::test_no_direct_writes`)
-- [ ] A save without `photo` still works (`test_save.py`, unchanged tests)
+- [x] The owner can write and read only below the own folder of `covers`; a stranger and a visitor can do nothing (`test_photos.py::test_storage_policies`)
+- [x] A save with `photo` gives the Book its path; a second copy adds a second one, oldest first; a repeated save adds none (`test_photos.py::test_photos_of_book`)
+- [x] The owner can read `receipts` and not write it (`test_db_schema.py::test_no_direct_writes`)
+- [x] A save without `photo` still works (`test_save.py`, unchanged tests)
 - [ ] Scan, save, open the Catalog: the photo is there **(phone)** (`photos.spec.ts::photo in the catalog`)
 - [ ] Three copies: one entry, badge 3, paging by button and by key, ends are disabled **(phone)** (`photos.spec.ts::several copies`)
 - [ ] A failed upload saves the Book and says so (`photos.spec.ts::failed upload`)
