@@ -73,10 +73,10 @@ Applied migrations are never edited: the six old ones are on the real project. A
 
 Checklist:
 
-- [ ] The prompt holds the rules above, and its version is new (`test_titles.py::test_prompt_version`)
-- [ ] `a: b`, `a b` and `A :  B` match each other; `a-b` does not match `a b` (`test_titles.py::test_colon_is_a_space`, `tests/match.test.ts::colon`)
-- [ ] SQL, Python and TypeScript agree on the same list of examples (`test_titles.py::test_same_rule`)
-- [ ] A Book saved in capitals without a colon is found as a duplicate of its new form, and the unique index refuses it too (`test_titles.py::test_old_form_is_found`)
+- [x] The prompt holds the rules above, and its version is new (`test_titles.py::test_prompt_version`)
+- [x] `a: b`, `a b` and `A :  B` match each other; `a-b` does not match `a b` (`test_titles.py::test_colon_is_a_space`, `tests/match.test.ts::colon`)
+- [x] SQL, Python and TypeScript agree on the same list of examples (`test_titles.py::test_same_rule`)
+- [x] A Book saved in capitals without a colon is found as a duplicate of its new form, and the unique index refuses it too (`test_titles.py::test_old_form_is_found`)
 - [ ] A title and its subtitle are two lines in the Catalog; a title without one is one line; 1,000 characters do not break the card **(phone)** (`titles.spec.ts::title and subtitle`)
 - [ ] **(live)** The owner's nine photos, or others like them, give clean titles
 
