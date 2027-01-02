@@ -123,6 +123,7 @@ const session = () => ({
 
 /** Supabase, as far as the site needs it: any sign-in or renewal works and gives the owner's token. */
 export async function mockAuth(page: Page) {
+  await mockStorage(page);
   await page.route("**/auth/v1/**", async (route) => {
     const path = new URL(route.request().url()).pathname;
     if (path.endsWith("/token")) return route.fulfill({ json: session() });
@@ -130,6 +131,88 @@ export async function mockAuth(page: Page) {
     if (path.endsWith("/logout")) return route.fulfill({ status: 204 });
     return route.fulfill({ status: 404, json: { code: 404, msg: "not part of the test" } });
   });
+}
+
+type StorageCall = {
+  /** `sign`: links for paths. `read`: an image is loaded from its link. */
+  kind: "upload" | "sign" | "read" | "delete";
+  paths: string[];
+};
+type StorageMock = {
+  /** The paths of the photos that are there. Change it to add or lose one. */
+  files: Set<string>;
+  /** Every request so far. */
+  calls: StorageCall[];
+  /**
+   * What goes wrong: a status such as 500, no connection, or no answer at all. Undefined: nothing.
+   * For a status or `abort` the browser writes an error to the console: see `allowConsole`.
+   */
+  fail: (call: StorageCall) => number | "abort" | "hang" | undefined;
+};
+
+const storages = new WeakMap<BrowserContext, StorageMock>();
+
+/**
+ * Supabase Storage for every tab of this browser. `signIn` and `mockAuth` install it, and calling it again gives
+ * the same one: `const storage = await mockStorage(page); storage.fail = ({ kind }) => kind === "upload" ? 500 : undefined`.
+ * Every photo is a picture with the first letters of its receipt.
+ */
+export async function mockStorage(page: Page): Promise<StorageMock> {
+  const context = page.context();
+  const known = storages.get(context);
+  if (known) return known;
+  const mock: StorageMock = { files: new Set(), calls: [], fail: () => undefined };
+  storages.set(context, mock);
+  await context.route("**/storage/v1/**", async (route) => {
+    const request = route.request();
+    const path = decodeURIComponent(new URL(request.url()).pathname.split("/storage/v1/object/")[1] ?? "");
+    const call = ((): StorageCall | null => {
+      if (path === "sign/covers") return { kind: "sign", paths: request.postDataJSON().paths };
+      if (path.startsWith("sign/covers/")) return { kind: "read", paths: [path.slice("sign/covers/".length)] };
+      if (path === "covers" && request.method() === "DELETE") {
+        return { kind: "delete", paths: request.postDataJSON().prefixes };
+      }
+      const upload = path.startsWith("covers/") && request.method() === "POST";
+      return upload ? { kind: "upload", paths: [path.slice("covers/".length)] } : null;
+    })();
+    if (!call) return route.fulfill({ status: 400, json: { message: "not part of the test" } });
+    mock.calls.push(call);
+    const problem = mock.fail(call);
+    if (problem === "hang") return;
+    if (problem === "abort") return route.abort("internetdisconnected");
+    if (problem) return route.fulfill({ status: problem, json: { message: "A message from Storage." } });
+    const [first] = call.paths;
+    switch (call.kind) {
+      case "upload": {
+        // As Storage does it: a second one at the same path needs this header.
+        if (mock.files.has(first) && request.headers()["x-upsert"] !== "true") {
+          return route.fulfill({ status: 409, json: { message: "The resource already exists" } });
+        }
+        mock.files.add(first);
+        return route.fulfill({ json: { Id: crypto.randomUUID(), Key: `covers/${first}` } });
+      }
+      case "sign": {
+        // Another link each time.
+        const sign = (one: string) => `/object/sign/covers/${one}?token=${mock.calls.length}`;
+        const answer = (one: string) =>
+          mock.files.has(one)
+            ? { path: one, signedURL: sign(one), error: null }
+            : { path: one, signedURL: null, error: "Either the object does not exist or you do not have access to it" };
+        return route.fulfill({ json: call.paths.map(answer) });
+      }
+      case "read": {
+        if (!mock.files.has(first)) return route.fulfill({ status: 400, json: { message: "Object not found" } });
+        const body =
+          '<svg xmlns="http://www.w3.org/2000/svg" width="672" height="896"><rect width="672" height="896" fill="#3b6ea5"/>' +
+          `<text x="40" y="450" font-size="120" fill="white">${first.split("/")[1].slice(0, 8)}</text></svg>`;
+        return route.fulfill({ contentType: "image/svg+xml", body });
+      }
+      case "delete":
+        for (const one of call.paths) mock.files.delete(one);
+        return route.fulfill({ json: call.paths.map((name) => ({ name })) });
+    }
+  });
+  return mock;
 }
 
 /** An empty page of the site, to reach its storage while none of its code runs. */
