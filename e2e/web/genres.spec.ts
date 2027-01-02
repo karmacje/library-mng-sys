@@ -139,16 +139,17 @@ testBoth("changes", async ({ page, request }) => {
   await expect(subNames(page, "Bandes dessinées 📚")).toHaveText(["Albums", "Fanzines"]);
   expect(sent).toHaveLength(4);
 
-  // Escape cancels, and an unchanged name is not sent.
+  // Escape cancels, and an unchanged name is no mistake.
   await button(page, "Rename Stories").click();
   await field(page, "New name of the genre").fill("Nothing");
   await field(page, "New name of the genre").press("Escape");
   await expect(genreNames(page).nth(1)).toHaveText("Stories");
   await expect(button(page, "Rename Stories")).toBeFocused();
+  expect(sent).toHaveLength(4);
   await button(page, "Rename Stories").click();
   await field(page, "New name of the genre").press("Enter");
   await expect(button(page, "Rename Stories")).toBeFocused();
-  expect(sent).toHaveLength(4);
+  await expect(genreNames(page).nth(1)).toHaveText("Stories");
 
   await button(page, "Move Stories up").click();
   const order = ["Stories", "Non-Fiction", "Children’s Books", "Bandes dessinées 📚"];
@@ -690,18 +691,24 @@ test("a change after a lost reply does not hide what the lost one did", async ({
   await loseReply(page);
   await button(page, "Save").click();
   await expect(alerts(page)).toBeVisible();
-  await field(page, "New name of the genre").fill("Fiction");
+  await menu(page, "Scan");
+  await expect(page).toHaveURL(/\/scan$/);
+  await menu(page, "Genres");
+  await button(page, "Rename Fiction").click();
   await button(page, "Save").click();
-  await expect(field(page, "New name of the genre")).toHaveCount(0);
+  await expect(button(page, "Rename Fiction")).toBeFocused();
   expect((await list(request)).map((genre) => genre.name)).toEqual(START);
 
-  // Another change shows the added genre. Its own form still ends well.
+  // Another change, lost too at first, shows the added genre. Its own form still ends well.
   await button(page, "Add genre").click();
   await field(page, "Name of the new genre").fill("Poetry");
   await field(page, "Its first sub-genre").fill("Haiku");
   await loseReply(page);
   await button(page, "Add").click();
   await expect(alerts(page)).toBeVisible();
+  await loseReply(page);
+  await button(page, "Move Manga up").click();
+  await expect(alerts(page)).toHaveCount(2);
   await button(page, "Move Manga up").click();
   await expect(genreNames(page)).toHaveText([...START, "Poetry"]);
   await button(page, "Add").click();
