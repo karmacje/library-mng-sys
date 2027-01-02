@@ -386,16 +386,16 @@ Stories: US-3, US-6. Depends on: FE-3.
 
 ### Checklist
 
-- [ ] 30 covers make 5 extract calls and 1 classify, in order (`e2e/web/scan.spec.ts::thirty covers`)
-- [ ] Groups respect both limits, also with six 600 KB covers; 5 demo covers always fit in one (`tests/scan.test.ts::groups`)
-- [ ] Progress moves per group and is announced **(phone)** (`e2e/web/scan.spec.ts::progress`)
-- [ ] **Stop** keeps what was read; **Continue scan** reads only the rest (`e2e/web/scan.spec.ts::stop and continue`)
-- [ ] Each extract and classify result gives the right state and highlights (`tests/batch-scan.test.ts::replies`)
-- [ ] `rate_limited` counts down and continues; it gives up after 3 minutes (`tests/scan.test.ts::waiting`)
-- [ ] `quota_exhausted` in group 3 keeps groups 1 and 2, and says when to come back (`e2e/web/scan.spec.ts::quota keeps results`)
-- [ ] A lost reply is asked for again with the same `request_id` and the same body; the AI runs once (`e2e/web/scan.spec.ts::lost reply`)
-- [ ] Reload in the middle: nothing read is lost, and **Continue scan** finishes (`e2e/web/scan.spec.ts::reload during a scan`)
-- [ ] One bad cover does not stop the others (`e2e/web/scan.spec.ts::bad cover alone`)
+- [x] 30 covers make 5 extract calls and 1 classify, in order (`e2e/web/scan.spec.ts::thirty covers`)
+- [x] Groups respect both limits, also with six 600 KB covers; 5 demo covers always fit in one (`tests/scan.test.ts::groups`)
+- [x] Progress moves per group and is announced **(phone)** (`e2e/web/scan.spec.ts::progress`)
+- [x] **Stop** keeps what was read; **Continue scan** reads only the rest (`e2e/web/scan.spec.ts::stop and continue`)
+- [x] Each extract and classify result gives the right state and highlights (`tests/batch-scan.test.ts::replies`)
+- [x] `rate_limited` counts down and continues; it gives up after 3 minutes (`tests/scan.test.ts::waiting`)
+- [x] `quota_exhausted` in group 3 keeps groups 1 and 2, and says when to come back (`e2e/web/scan.spec.ts::quota keeps results`)
+- [x] A lost reply is asked for again with the same `request_id` and the same body; the AI runs once (`e2e/web/scan.spec.ts::lost reply`)
+- [x] Reload in the middle: nothing read is lost, and **Continue scan** finishes (`e2e/web/scan.spec.ts::reload during a scan`)
+- [x] One bad cover does not stop the others (`e2e/web/scan.spec.ts::bad cover alone`)
 - [ ] **(live)** 30 real covers on a phone connection finish, and the time is noted
 
 ---
