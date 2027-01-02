@@ -33,7 +33,10 @@ const block = (numbers: Partial<ImportBlock>): ImportBlock => ({
 
 describe("words", () => {
   test("the preview adds up all lists and leaves out what is zero", () => {
-    const blocks = [block({ rows: 1201, new: 1200, repeated: 1 }), block({ rows: 7, new: 1, in_catalog: 1, problems: 2, skipped: 3 })];
+    const blocks = [
+      block({ rows: 1201, new: 1200, repeated: 1 }),
+      block({ rows: 7, new: 1, in_catalog: 1, problems: 2, skipped: 3 }),
+    ];
     expect(summary({ blocks, copies: 1300 })).toEqual([
       "1,201 new books, with 1,300 copies.",
       "1 book already in the Catalog. Nothing changes there.",
@@ -60,12 +63,14 @@ describe("words", () => {
     const item = { id: "one", created_at: "", books: 8655, copies: 9900, edited: 0, scanned: 0 };
     expect(size(item)).toBe("8,655 books with 9,900 copies");
     expect(removalWords(item)).toEqual([
+      "8,655 books with 9,900 copies will be removed from your Catalog.",
       "Books that were in the Catalog before stay as they are.",
       "You can import the file again afterwards.",
     ]);
     expect(removalWords({ ...item, edited: 2, scanned: 1 })).toEqual([
+      "8,654 books will be removed from your Catalog.",
       "Books that were in the Catalog before stay as they are.",
-      "1 book scanned since then stays, with its photos.",
+      "1 book scanned since then stays, with its photos. Only the copies from the file are taken away.",
       "Changes you made to 2 books since the import are lost.",
       "You can import the file again afterwards.",
     ]);
@@ -90,7 +95,8 @@ describe("sending", () => {
   });
 
   test("the fixes stand in one line before the file, and count as part of its size", async () => {
-    const body = withFixes(new Blob(["PK\nrest"]), { "0:12": { title: "Night\nFerry" }, "3:4": { title: "x", skip: true } });
+    const fixes = { "0:12": { title: "Night\nFerry" }, "3:4": { title: "x", skip: true } };
+    const body = withFixes(new Blob(["PK\nrest"]), fixes);
     expect(await body.text()).toBe(
       '{"fixes":[{"block":0,"row":12,"title":"Night\\nFerry"},{"block":3,"row":4,"skip":true}]}\nPK\nrest',
     );

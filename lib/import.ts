@@ -27,7 +27,7 @@ export type ImportPreview = {
   no_publisher: number;
 };
 export type ImportResult = { books: number; copies: number; in_catalog: number };
-/** An earlier import. The numbers are what is there now. */
+/** An earlier import. The numbers are what is there now: `books` and `copies` have the scanned Books in them too. */
 export type EarlierImport = {
   id: string;
   created_at: string;
@@ -91,7 +91,8 @@ const copies = (number: number) => count(number, "copy", "copies");
 
 /** The whole preview in sentences. The first one is the most important. */
 export function summary({ blocks, copies: all }: Pick<ImportPreview, "blocks" | "copies">): string[] {
-  const sum = (key: "new" | "in_catalog" | "repeated" | "problems" | "skipped") => blocks.reduce((n, block) => n + block[key], 0);
+  const sum = (key: "new" | "in_catalog" | "repeated" | "problems" | "skipped") =>
+    blocks.reduce((n, block) => n + block[key], 0);
   const [fresh, known, repeated] = [sum("new"), sum("in_catalog"), sum("repeated")];
   const [problems, skipped] = [sum("problems"), sum("skipped")];
   return [
@@ -128,14 +129,25 @@ export const done = ({ books: added, copies: all, in_catalog: known }: ImportRes
 export const size = ({ books: all, copies: number }: { books: number; copies: number }) =>
   `${books(all)} with ${copies(number)}`;
 
+/** The Books that go when an import is removed. */
+export const going = ({ books: all, scanned }: EarlierImport) => all - scanned;
+
 /** What is lost and what stays, before an import is removed. */
-export const removalWords = ({ edited, scanned }: EarlierImport) =>
-  [
+export const removalWords = (item: EarlierImport) => {
+  const { copies: all, edited, scanned } = item;
+  return [
+    // How many of the copies belong to the scanned Books is not known here.
+    scanned
+      ? `${going(item) ? books(going(item)) : "No book"} will be removed from your Catalog.`
+      : `${books(going(item))} with ${copies(all)} will be removed from your Catalog.`,
     "Books that were in the Catalog before stay as they are.",
-    scanned && `${books(scanned)} scanned since then ${scanned === 1 ? "stays, with its" : "stay, with their"} photos.`,
+    scanned &&
+      `${books(scanned)} scanned since then ${scanned === 1 ? "stays, with its" : "stay, with their"} photos. ` +
+        "Only the copies from the file are taken away.",
     edited && `Changes you made to ${books(edited)} since the import are lost.`,
     "You can import the file again afterwards.",
   ].filter((line) => typeof line === "string");
+};
 
 export const removed = (result: Removal) =>
   [

@@ -6,9 +6,10 @@ import { focusIfLost } from "@/components/genres/focus";
 import { singleTap } from "@/components/genres/single-tap";
 import { Button } from "@/components/ui/button";
 import { ErrorNotice, Notice } from "@/components/ui/notice";
+import { count } from "@/lib/batch-review";
 import { BOOKS_SAVED } from "@/lib/catalog-source";
 import { type ApiError, toApiError } from "@/lib/errors";
-import { type EarlierImport, earlierImports, removalWords, removed, removeImport, size } from "@/lib/import";
+import { type EarlierImport, earlierImports, going, removalWords, removed, removeImport, size } from "@/lib/import";
 import { useMessages } from "@/lib/messages";
 import { isUnclear } from "@/lib/save";
 
@@ -97,7 +98,10 @@ export function ImportStart({ onChoose }: { onChoose: () => void }) {
             {items.map((item) => (
               <li
                 key={item.id}
-                className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 rounded-2xl border border-line py-2 pr-2 pl-4"
+                className={
+                  "flex flex-wrap items-center justify-between gap-x-4 gap-y-1 rounded-2xl border border-line " +
+                  "py-2 pr-2 pl-4"
+                }
               >
                 <div className="min-w-0 py-1">
                   <p className="font-medium">{when(item)}</p>
@@ -133,6 +137,7 @@ function Question({ item, onCancel, onRemoved }: QuestionProps) {
   const heading = useRef<HTMLHeadingElement>(null);
   const [failed, setFailed] = useState<ApiError | null>(null);
   const [removing, setRemoving] = useState(false);
+  const [first, ...rest] = removalWords(item);
   const closed = useRef(false);
   useEffect(() => {
     closed.current = false;
@@ -169,9 +174,9 @@ function Question({ item, onCancel, onRemoved }: QuestionProps) {
       <h3 ref={heading} tabIndex={-1} className="font-semibold">
         {`Remove the import of ${when(item)}?`}
       </h3>
-      <p>{`${size(item)} will be removed from your Catalog.`}</p>
+      <p>{first}</p>
       <ul className="grid list-disc gap-1 pl-5 text-sm">
-        {removalWords(item).map((line) => (
+        {rest.map((line) => (
           <li key={line}>{line}</li>
         ))}
       </ul>
@@ -202,5 +207,5 @@ function Question({ item, onCancel, onRemoved }: QuestionProps) {
   );
 }
 
-const removeLabel = ({ books }: EarlierImport) =>
-  `Remove ${books.toLocaleString("en")} ${books === 1 ? "book" : "books"}`;
+const removeLabel = (item: EarlierImport) =>
+  going(item) ? `Remove ${count(going(item), "book")}` : "Remove the import";

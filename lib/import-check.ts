@@ -130,7 +130,8 @@ export const change = (work: Work, { id }: Case, row: string | null, changes: Fi
   steps: [...work.steps.filter((step) => step.id !== id || step.row !== row), { id, row, changes }],
 });
 
-export const leaveOut = (rows: IssueRow[]): Fixes => Object.fromEntries(rows.map((row) => [rowKey(row), { skip: true }]));
+export const leaveOut = (rows: IssueRow[]): Fixes =>
+  Object.fromEntries(rows.map((row) => [rowKey(row), { skip: true }]));
 
 export const hasSuggestion = ({ rows }: Case) => rows.some(({ fix }) => fix);
 
@@ -229,9 +230,11 @@ const shown = (value: string | number | null) =>
   typeof value === "number" ? value.toLocaleString("en") : value ? `“${value}”` : "empty";
 
 /** What a fix changes in a row: "Title becomes “Paper Lantern”." */
-export const becomes = (row: Texts, fix: RowFix) => differences(row, fix, ([name, , now]) => `${name} ${name === "Copies" ? "become" : "becomes"} ${now}.`);
+export const becomes = (row: Texts, fix: RowFix) =>
+  differences(row, fix, ([name, , now]) => `${name} ${name === "Copies" ? "become" : "becomes"} ${now}.`);
 /** What was there before: "Title was “PAPER LANTERN”." */
-export const was = (row: Texts, fix: RowFix) => differences(row, fix, ([name, old]) => `${name} ${name === "Copies" ? "were" : "was"} ${old}.`);
+export const was = (row: Texts, fix: RowFix) =>
+  differences(row, fix, ([name, old]) => `${name} ${name === "Copies" ? "were" : "was"} ${old}.`);
 
 function differences(row: Texts, fix: RowFix, words: (one: [string, string, string]) => string): string {
   const now = withFix(row, fix);

@@ -107,6 +107,15 @@ export function ImportFile({ file, id, onChoose, onClose }: Props) {
     if (preview && hash) keepImport(ownerKey, { file: hash, fixes: allFixes(work), fine: work.fine, homes });
   }, [ownerKey, preview, work, homes]);
 
+  /** Text that was typed but not used yet would be lost without a word. */
+  const [unfinished, setUnfinished] = useState("");
+  function isUnfinished() {
+    const form = top.current!.closest("dialog")!.querySelector<HTMLFormElement>("form[data-unfinished]");
+    setUnfinished(form?.dataset.unfinished ?? "");
+    form?.querySelector("input")!.focus();
+    return !!form;
+  }
+
   const places = new Set(genres?.flatMap(({ subgenres }) => subgenres.map((place) => place.id)));
   /** A genre that was deleted in the meantime counts as not chosen. */
   const chosen = (preview?.blocks ?? []).map(({ subgenre_id }, i) => {
@@ -162,6 +171,7 @@ export function ImportFile({ file, id, onChoose, onClose }: Props) {
   }
 
   function start() {
+    if (isUnfinished()) return;
     setTried(true);
     const missing = chosen.indexOf(null);
     if (missing >= 0) return list.current!.querySelectorAll("select")[missing].focus();
@@ -182,7 +192,7 @@ export function ImportFile({ file, id, onChoose, onClose }: Props) {
   }
 
   return (
-    <div className="grid grid-cols-[minmax(0,1fr)] gap-4">
+    <div className="grid grid-cols-[minmax(0,1fr)] gap-4" onClickCapture={() => setUnfinished("")}>
       <p ref={top} tabIndex={-1} className="text-sm wrap-anywhere text-muted">
         {file.name}
       </p>
@@ -227,27 +237,33 @@ export function ImportFile({ file, id, onChoose, onClose }: Props) {
       )}
       {!!preview?.no_publisher && (
         <p className="text-sm text-muted">
-          {`${count(preview.no_publisher, "row")} without a publisher. That is fine, and the books are imported without one.`}
+          {`${count(preview.no_publisher, "row")} without a publisher. That is fine: the books are imported without one.`}
         </p>
       )}
       {preview && fresh > 0 && (
         <div ref={list}>
-          <Lists blocks={preview.blocks} genres={genres} chosen={chosen} tried={tried} locked={locked} onChoose={choose} />
+          <Lists {...{ genres, chosen, tried, locked }} blocks={preview.blocks} onChoose={choose} />
         </div>
       )}
       {(notRead || preview) && (
         // Stays in view: on a phone the lists are several screens long.
         <div className="sticky -bottom-5 -mx-5 -mb-5 grid gap-3 border-t border-line bg-paper px-5 py-3">
+          {unfinished && (
+            <p role="alert" className="text-sm font-medium text-danger">
+              {unfinished}
+            </p>
+          )}
           {failed && <ErrorNotice error={failed.error} onAction={failed.again} />}
           {unclear && !running && (
             <p className="text-sm">
-              The books may be imported already. Trying again never imports them twice. Until then nothing can be changed.
+              The books may be imported already. Trying again never imports them twice. Until then nothing can be
+              changed.
             </p>
           )}
           {changed > 0 ? (
             <>
               <p className="text-sm">{`You have changed ${count(changed, "row")}. Check again to see the result.`}</p>
-              <Button busy={!!running} onClick={(event) => singleTap(event, () => press("check", checkAgain))}>
+              <Button busy={!!running} onClick={(event) => singleTap(event, () => isUnfinished() || press("check", checkAgain))}>
                 {running ? "Checking…" : "Check again"}
               </Button>
             </>

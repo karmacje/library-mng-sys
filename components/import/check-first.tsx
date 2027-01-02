@@ -78,7 +78,7 @@ const WORDS: Record<Kind, GroupWords> = {
   },
   alike: {
     name: "Nearly the same book",
-    why: "The title is the same, but the author or the publisher is not quite. As they are, they become different books.",
+    why: "The title is the same, the author or the publisher not quite. Like this they become different books.",
     suggest: "Make them one book",
     fine: "They are different",
     isFine: "They stay different books.",
@@ -158,7 +158,7 @@ function Group({ kind, cases, ...shared }: Shared & { kind: Kind; cases: Case[] 
         <div className="grid gap-3 pb-3">
           <p className="text-sm">{why}</p>
           {justDone && <Done>{justDone.words}</Done>}
-          <Actions locked={locked} onUndo={justDone ? () => onChange(justDone.before) : undefined}>
+          <Actions locked={locked} onUndo={justDone ? () => onChange(justDone.before) : undefined} undoWords="Undo all">
             {suggested.length > 1 && (
               <Press locked={locked} onPress={() => all(suggest(work, suggested), "All suggestions are used.")}>
                 {`Use all ${suggested.length.toLocaleString("en")} suggestions`}
@@ -391,12 +391,13 @@ type ActionsProps = {
   locked: boolean;
   /** Only when something was done. Then the buttons make place for **Undo**. */
   onUndo?: () => void;
+  undoWords?: string;
   /** Stays when something was done. */
   always?: ReactNode;
   children: ReactNode;
 };
 
-function Actions({ locked, onUndo, always, children }: ActionsProps) {
+function Actions({ locked, onUndo, undoWords = "Undo", always, children }: ActionsProps) {
   const box = useRef<HTMLDivElement>(null);
   const done = !!onUndo;
   const wasDone = useRef(done);
@@ -410,7 +411,7 @@ function Actions({ locked, onUndo, always, children }: ActionsProps) {
     <div ref={box} className="flex flex-wrap gap-2 empty:hidden">
       {onUndo ? (
         <Press locked={locked} onPress={onUndo}>
-          Undo
+          {undoWords}
         </Press>
       ) : (
         children
@@ -427,7 +428,12 @@ const LABELS = [
   ["copies", "Copies"],
 ] as const;
 /** The field that is probably wrong has the focus first. */
-const START: Partial<Record<Kind, keyof Typed>> = { copies: "copies", many: "copies", author: "author", series: "author" };
+const START: Partial<Record<Kind, keyof Typed>> = {
+  copies: "copies",
+  many: "copies",
+  author: "author",
+  series: "author",
+};
 
 type EditProps = {
   kind: Kind;
@@ -442,7 +448,8 @@ type EditProps = {
 /** What was typed stays in here until **Done**, so typing is fast with thousands of rows too. */
 function EditForm({ kind, old, now, locked, onDone, onCancel }: EditProps) {
   const form = useRef<HTMLFormElement>(null);
-  const [typed, setTyped] = useState<Typed>({ ...now, copies: `${now.copies ?? ""}` });
+  const [start] = useState<Typed>({ ...now, copies: `${now.copies ?? ""}` });
+  const [typed, setTyped] = useState(start);
   const [problems, setProblems] = useState<Partial<Typed>>({});
   useEffect(() => {
     form.current!.querySelector<HTMLInputElement>(`[name="${START[kind] ?? "title"}"]`)!.focus();
@@ -459,7 +466,14 @@ function EditForm({ kind, old, now, locked, onDone, onCancel }: EditProps) {
   }
 
   return (
-    <form ref={form} noValidate onSubmit={submit} onKeyDown={onEscape(onCancel)} className="grid gap-3">
+    <form
+      ref={form}
+      noValidate
+      data-unfinished={LABELS.some(([field]) => typed[field] !== start[field]) ? "Press Done or Cancel first." : undefined}
+      onSubmit={submit}
+      onKeyDown={onEscape(onCancel)}
+      className="grid gap-3"
+    >
       <div className="grid gap-3 sm:grid-cols-2">
         {LABELS.map(([field, label]) => (
           <Field
@@ -521,7 +535,12 @@ function SeriesForm({ rows, locked, onUse }: SeriesProps) {
   }
 
   return (
-    <form noValidate onSubmit={submit} className="grid gap-3 rounded-xl bg-tint p-3">
+    <form
+      noValidate
+      data-unfinished={author || publisher ? "Press “Use for all” first, or empty these fields." : undefined}
+      onSubmit={submit}
+      className="grid gap-3 rounded-xl bg-tint p-3"
+    >
       <div role="group" aria-label="Authors in the file" className="grid gap-1">
         <p className="text-sm">In the file. Press one to use it:</p>
         <div className="flex flex-wrap gap-2">
