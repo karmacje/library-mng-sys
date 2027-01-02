@@ -461,20 +461,20 @@ Why locked: the save may have worked. If the owner edited a row now, the next sa
 
 ### Checklist
 
-- [ ] Doubtful, unreadable and unsorted rows are highlighted with words; an edit clears the field's highlight **(phone)** (`e2e/web/review.spec.ts::highlights`)
-- [ ] All fields can be edited and survive a reload (`e2e/web/review.spec.ts::edits survive`)
-- [ ] A title edit keeps the genre; **Re-sort** changes it with `skip_cache` (`e2e/web/review.spec.ts::re-sort`)
-- [ ] **Retake** replaces the row's text and keeps its receipt; a failed one changes nothing (`e2e/web/review.spec.ts::retake`)
-- [ ] `match.ts` gives the same as the backend for every listed space, accents and punctuation (`tests/match.test.ts::same as the database`)
-- [ ] Batch duplicates follow edits and removals, also for three equal rows (`tests/batch-review.test.ts::duplicates`)
-- [ ] A decision is required for each duplicate; **Add copy** raises copies, **Skip** sends nothing **(phone)** (`e2e/web/review.spec.ts::duplicate decisions`)
-- [ ] Every blocking reason stops the save and is named (`tests/batch-review.test.ts::what blocks a save`)
-- [ ] Save: books are in the Catalog, the draft and photos are gone (`e2e/web/save.spec.ts::save`)
-- [ ] The reply is lost: rows are locked, **Try again** works, copies are not doubled (`e2e/web/save.spec.ts::lost reply`)
-- [ ] Reload during a save leads to the same state (`e2e/web/save.spec.ts::reload during a save`)
-- [ ] The Catalog changed meanwhile: 409 marks the rows and saves nothing (`e2e/web/save.spec.ts::new duplicate`)
-- [ ] A genre deleted meanwhile is asked for again (`e2e/web/save.spec.ts::missing genre`)
-- [ ] Review works with the keyboard only and has no axe errors (`e2e/web/review.spec.ts::accessible`)
+- [x] Doubtful, unreadable and unsorted rows are highlighted with words; an edit clears the field's highlight **(phone)** (`e2e/web/review.spec.ts::highlights`)
+- [x] All fields can be edited and survive a reload (`e2e/web/review.spec.ts::edits survive`)
+- [x] A title edit keeps the genre; **Re-sort** changes it with `skip_cache` (`e2e/web/review.spec.ts::re-sort`)
+- [x] **Retake** replaces the row's text and keeps its receipt; a failed one changes nothing (`e2e/web/review.spec.ts::retake`)
+- [x] `match.ts` gives the same as the backend for every listed space, accents and punctuation (`tests/match.test.ts::same as the database`)
+- [x] Batch duplicates follow edits and removals, also for three equal rows (`tests/batch-review.test.ts::duplicates`)
+- [x] A decision is required for each duplicate; **Add copy** raises copies, **Skip** sends nothing **(phone)** (`e2e/web/review.spec.ts::duplicate decisions`)
+- [x] Every blocking reason stops the save and is named (`tests/batch-review.test.ts::what blocks a save`)
+- [x] Save: books are in the Catalog, the draft and photos are gone (`e2e/web/save.spec.ts::save`)
+- [x] The reply is lost: rows are locked, **Try again** works, copies are not doubled (`e2e/web/save.spec.ts::lost reply`)
+- [x] Reload during a save leads to the same state (`e2e/web/save.spec.ts::reload during a save`)
+- [x] The Catalog changed meanwhile: 409 marks the rows and saves nothing (`e2e/web/save.spec.ts::new duplicate`)
+- [x] A genre deleted meanwhile is asked for again (`e2e/web/save.spec.ts::missing genre`)
+- [x] Review works with the keyboard only and has no axe errors (`e2e/web/review.spec.ts::accessible`)
 
 ---
 
