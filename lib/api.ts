@@ -1,6 +1,7 @@
 import { type Action, ApiError, CODES } from "@/lib/errors";
 import { getMode, getToken, refreshToken } from "@/lib/session";
 
+/** A `body` that is a Blob is sent as it is, anything else as JSON. */
 type Options = { method?: string; body?: unknown; signal?: AbortSignal };
 
 const AI_PATHS = ["/api/extract", "/api/classify"];
@@ -47,12 +48,13 @@ async function send<T>(
   const limit = AbortSignal.timeout(AI_PATHS.includes(path) ? 130_000 : 30_000);
   const headers: Record<string, string> = {};
   if (token) headers.Authorization = `Bearer ${token}`;
-  if (body !== undefined) headers["Content-Type"] = "application/json";
+  const file = body instanceof Blob;
+  if (body !== undefined) headers["Content-Type"] = file ? "application/octet-stream" : "application/json";
   try {
     const response = await fetch(path, {
       method: method ?? (body === undefined ? "GET" : "POST"),
       headers,
-      body: body === undefined ? undefined : JSON.stringify(body),
+      body: body === undefined || file ? body : JSON.stringify(body),
       cache: "no-store",
       signal: signal ? AbortSignal.any([signal, limit]) : limit,
     });
