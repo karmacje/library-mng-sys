@@ -120,14 +120,15 @@ Undecodable data, or data that is not the stated image type, makes that item `er
 ```json
 { "request_id": "uuid",
   "items": [{ "receipt": "uuid", "title": "...", "author": "", "publisher": "",
-              "subgenre_id": "uuid", "copies": 1, "duplicate_action": null }] }
+              "subgenre_id": "uuid", "copies": 1, "photo": false, "duplicate_action": null }] }
 ```
 
 - `receipt` is made by the browser once per scanned item and kept in the draft.
 - `duplicate_action` is `null` or `"add_copy"`. A **Skip** row is not sent.
 - Rows are handled in order in one transaction. Any refused row means nothing is saved.
 - `copies` is 1 to 1,000,000. A missing `subgenre_id` gives `not_found`.
-- A known `receipt` is reported as `already_saved` and changes nothing.
+- `photo`, false when it is missing: the browser has put the photo in the bucket `covers` as `<user id>/<receipt>.jpg`.
+- A known `receipt` is reported as `already_saved` and changes nothing, except that `photo: true` is still noted.
 - A row matching a Book (or an earlier row) without `add_copy` gives 409 `duplicate` and lists every such row in `error.items` as `{"receipt", "book"}`.
 - `add_copy` adds `copies` to the match and keeps its genre. If the match is gone, the row becomes a new Book.
 
@@ -140,11 +141,12 @@ Reply: `{"request_id", "items": [{"receipt", "result": "created" | "copies_added
 | `GET /api/books` | Query: `q`, `genre_id`, `subgenre_id`, `sort` (`title`, `copies`), `page`. Reply: `items`, `total`, `page`, `pages`; 24 per page. `q` is literal text of at most 200 characters, case ignored, over title, author and publisher |
 | `GET /api/books/export` | Same filters, all rows. Columns: title, author, publisher, copies, genre, sub_genre |
 | `PATCH /api/books/{id}` | Any of `title`, `author`, `publisher`, `copies`, `subgenre_id`. Reply: the Book. An edit that would equal another Book gives 409 `duplicate` |
-| `DELETE /api/books/{id}` | 204. The screen asks for confirmation |
+| `DELETE /api/books/{id}` | 204. The screen asks for confirmation, and then deletes the photos |
+| `POST /api/import/preview`, `POST /api/import` | An Excel file as the body: [IMPROVEMENTS-WORKFLOW.md](IMPROVEMENTS-WORKFLOW.md), "Import" |
 | `GET /api/taxonomy` | `{"genres": [{"id", "name", "subgenres": [{"id", "name"}]}]}` in display order |
 | `POST /api/taxonomy` | One change, below. Reply: the new list |
 
-A Book is `id`, `title`, `author`, `publisher`, `copies`, `genre_id`, `genre`, `subgenre_id`, `subgenre`.
+A Book is `id`, `title`, `author`, `publisher`, `copies`, `genre_id`, `genre`, `subgenre_id`, `subgenre`, `photos`. `photos` are paths in the private bucket `covers`, oldest first. The browser asks Supabase Storage for links that work for an hour.
 
 | `action` | Fields |
 |---|---|
@@ -186,8 +188,8 @@ An unknown route gives `not_found`. A wrong method gives `invalid_input` with st
 - The Gemini key and the Supabase secret key exist only on the backend.
 - Owner data is read with the owner's token, under row-level security. The secret key is used only for `demo_usage` and `ai_requests`.
 - Tables are written through database functions, except the cache. `books`, `receipts`, `history` and the genre tables accept no direct writes.
-- Matching: trim, collapse spaces, ignore case, keep punctuation and accents. The database decides; the backend copies the rule only to find duplicates inside a batch.
-- Cover images are never stored or logged.
+- Matching: trim, collapse spaces, a colon counts as a space, ignore case, keep other punctuation and accents. The database decides; the backend copies the rule only to find duplicates inside a batch.
+- The API never stores or logs cover images. After a save the owner's browser keeps them in Supabase Storage, where only the owner can reach them. Demo photos never leave the visitor's browser, except to be read by the AI.
 - No in-memory counters, locks or queues: functions are stateless.
 
 ## 7. Decisions where the PRD is silent

@@ -438,7 +438,7 @@ Re-sort and Retake use the same `job` rules as FE-4, one at a time. If they fail
 
 - In the Catalog: `match` is set.
 - In this batch: an earlier row has the same identity, by `lib/match.ts`. This is worked out from the rows each time, never stored, so edits and removals are always right. Blank titles never match.
-- `lib/match.ts` copies `book_match`: the whitespace class of BACKEND-SPEC ("Matching"), written out, then trim and lower case. Keeps punctuation and accents.
+- `lib/match.ts` copies `book_match`: the whitespace class of BACKEND-SPEC ("Matching"), written out, with the colon, then trim and lower case. Keeps other punctuation and accents.
 - A duplicate shows what it equals ("Already in the Catalog, 2 copies" or "Same as row 3") and asks for **Add copy** or **Skip**. Nothing is chosen in advance.
 - With a Catalog match the genre is that Book's, and cannot be changed here.
 - A row that stops being a duplicate loses its decision.

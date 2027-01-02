@@ -195,7 +195,7 @@ Copy from the old app: table shapes, seeds and fixed IDs from `20261220000100_sh
 
 ### Matching
 
-`book_match(text) returns text`, `immutable strict`, empty `search_path`: replace each run of the whitespace class below with one space, `btrim`, `lower`.
+`book_match(text) returns text`, `immutable strict`, empty `search_path`: replace each run of colons and of the whitespace class below with one space, `btrim`, `lower`. So a title reads the same with and without the colon before its subtitle.
 
 Whitespace class, written out so that every platform agrees (`\s` differs between locales): U+0009 to U+000D, U+0020, U+0085, U+00A0, U+1680, U+2000 to U+200A, U+2028, U+2029, U+202F, U+205F, U+3000.
 
@@ -285,7 +285,7 @@ Create the user in the Supabase dashboard, disable public sign-up, then run `ins
 - [x] Function execute rights are exactly the table above (`tests/test_db_schema.py::test_function_grants`)
 - [x] Every `public` function has an empty `search_path` (`tests/test_db_schema.py::test_search_path`)
 - [x] A second member row for the library is refused (`tests/test_db_schema.py::test_one_owner`)
-- [x] `book_match` trims, collapses every listed space, ignores case (also `É`), keeps punctuation and accents (`tests/test_db_schema.py::test_book_match`)
+- [x] `book_match` trims, collapses every listed space, ignores case (also `É`), treats a colon as a space, keeps other punctuation and accents (`tests/test_db_schema.py::test_book_match`)
 - [x] Two books with 1,000 random CJK characters per field can be stored; an equal third is refused (`tests/test_db_schema.py::test_long_identity`)
 - [x] Each database error maps to its API code, with no database text in the reply (`tests/test_db_errors.py::test_mapping`)
 - [ ] **(live)** Migrations apply to the real Supabase project; sign-up is off; owner row exists

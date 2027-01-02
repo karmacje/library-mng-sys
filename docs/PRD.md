@@ -39,7 +39,7 @@ New captures during a scan wait for the next batch. **Stop** finishes the curren
 4. As a user, I check and correct every book in one table before saving.
 5. As a user, I decide what happens to each duplicate.
 6. As a user, my photos, text and genres survive a reload until I save or discard the batch.
-7. As the owner, I browse by genre and sub-genre, search, edit, change copies, delete with confirmation and export CSV.
+7. As the owner, I browse by genre and sub-genre, search, edit, change copies, delete with confirmation, export CSV and import an Excel file. Each book shows the photos of its scans.
 8. As the owner, I add, rename, reorder and remove genres, moving books first when a genre is in use.
 9. As a user, every error says what happened, what was kept and what to do next.
 10. As a visitor, I try the app with 5 books without signing up.
@@ -168,7 +168,9 @@ Every item ID returns exactly once; a bad item is marked `error` without affecti
 
 | Rule | Detail |
 |---|---|
-| Book identity | Normalized title + author + publisher: trim, collapse spaces, ignore case, keep punctuation and accents |
+| Book identity | Normalized title + author + publisher: trim, collapse spaces, a colon counts as a space, ignore case, keep other punctuation and accents |
+| Cover photos | Owner only. Kept in a private storage bucket after saving and deleted with the book. A photo that cannot be kept never stops a save |
+| Excel import | Owner only. A preview first, then all or nothing. Books already in the Catalog stay as they are |
 | Copies | Positive integer. Added only through **Add copy** or a direct edit |
 | Safe saving | The whole batch saves in one transaction; each scanned item has a receipt so a retry cannot count twice |
 | Genres | Non-Fiction, Fiction, Children's Books with the 11 sub-genres from the old app; editable; each genre keeps at least one sub-genre |
@@ -217,7 +219,7 @@ Each step ends in something testable and starts only after the previous one pass
 | 7. Demo | Demo mode, caps, notice | 6th book and over-cap requests are refused by the server |
 | 8. Deploy and check | Vercel, real covers, cache and error checks | Works on the phone from the public link |
 
-Later phase: import of the existing 9,900+ books from CSV/Excel.
+Added later: titles with a subtitle, cover photos in the Catalog, and the import of an Excel file ([IMPROVEMENTS-WORKFLOW.md](specs/IMPROVEMENTS-WORKFLOW.md)).
 
 ## 13. Testing
 
@@ -228,4 +230,4 @@ Later phase: import of the existing 9,900+ books from CSV/Excel.
 
 ## 14. Out of scope
 
-Staff accounts, invitations and roles; other AI providers, local models and model switching; paid billing; loans and borrowers; editions or individual copy numbers; cloud photo storage; processing while the app is closed; the legacy import (later phase).
+Staff accounts, invitations and roles; other AI providers, local models and model switching; paid billing; loans and borrowers; editions or individual copy numbers; processing while the app is closed.

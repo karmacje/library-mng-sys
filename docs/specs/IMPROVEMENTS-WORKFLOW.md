@@ -200,7 +200,7 @@ Checklist:
 - [x] A stranger gets 403, a visitor 401, and the demo has no button (`test_import.py::test_owner_only`, `import.spec.ts::demo`)
 - [x] Choose, preview, change a genre, import, see the Books in the Catalog **(phone)** (`import.spec.ts::import`)
 - [x] A double tap, a reload and a lost connection in the middle never import twice (`import.spec.ts::interrupted`)
-- [ ] The preview of the owner's real file has the same number of rows as the file, counted in another way. Run on the local test database only
+- [x] The preview of the owner's real file has the same number of rows as the file, counted in another way. Run on the local test database only
 - [ ] **(live)** The owner imports the real file
 
 ---
