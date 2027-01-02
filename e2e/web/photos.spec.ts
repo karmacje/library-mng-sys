@@ -245,6 +245,7 @@ test("links expire more than once", async ({ page }) => {
     const before = signs();
     storage.fail = ({ kind }) => (kind === "read" && signs() === before ? 400 : undefined);
     await next.click();
+    await expect.poll(signs).toBe(before + 1); // Until then the old link may still be there.
     await shows(n);
     expect(signs()).toBe(before + 1);
   }
