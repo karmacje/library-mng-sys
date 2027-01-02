@@ -1,3 +1,4 @@
+import { BookTitle } from "@/components/book-title";
 import type { Book } from "@/lib/types";
 
 const COLUMNS =
@@ -26,7 +27,7 @@ export function BookList({ books, onOpen }: { books: Book[]; onOpen: (book: Book
               onClick={() => onOpen(book)}
               className="block w-full min-w-0 cursor-pointer self-start text-left text-base font-medium after:absolute after:inset-0 after:rounded-2xl focus-visible:outline-none focus-visible:after:outline-2 focus-visible:after:-outline-offset-2 focus-visible:after:outline-green-dark lg:text-sm lg:after:rounded-none"
             >
-              <span className="line-clamp-3 wrap-anywhere">{book.title}</span>
+              <BookTitle title={book.title} />
             </button>
             <dl className="mt-2 grid gap-1 lg:contents">
               <Detail label="Author">{book.author}</Detail>
