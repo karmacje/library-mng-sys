@@ -29,11 +29,11 @@ export function Covers({ rows, folded, onRetake }: Props) {
 
   if (!rows.length) return null;
   const covers = (
-    <ol ref={list} className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
+    <ol ref={list} className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5">
       {rows.map(({ id, coverId }, n) => (
-        <li key={id} className="grid min-w-0 gap-1 rounded-2xl border border-line bg-paper p-2">
+        <li key={id} className="grid min-w-0 grid-cols-1 gap-1 rounded-2xl border border-line bg-paper p-2">
           <CoverPhoto coverId={coverId} alt={`Cover ${n + 1}`} />
-          <div className="flex items-center justify-between">
+          <div className="flex flex-wrap items-center justify-between">
             <Button
               variant="plain"
               aria-label={`Retake cover ${n + 1}`}
