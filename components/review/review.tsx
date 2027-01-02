@@ -1,6 +1,6 @@
 "use client";
 
-import { type ReactNode, useEffect, useRef, useState } from "react";
+import { type ReactNode, useEffect, useEffectEvent, useRef, useState } from "react";
 
 import { readCover, sortBook } from "@/components/review/ai";
 import { COLUMNS, ReviewRow } from "@/components/review/review-row";
@@ -47,8 +47,7 @@ function ReviewTable() {
   const [asking, setAsking] = useState(false);
 
   const twins = duplicates(rows);
-  const latest = useRef(rows);
-  useEffect(() => void (latest.current = rows));
+  const rowsNow = () => dispatch({ type: "review/look" }).current.rows;
 
   // ---- Moving to a row ----
 
@@ -70,8 +69,18 @@ function ReviewTable() {
     spare.current.clear();
     if (!ownerKey || !ids.length) return;
     await stored(); // Until then the stored batch may still name them.
-    await deletePhotos(ownerKey, ids.filter((one) => !latest.current.some((row) => row.coverId === one)));
+    await deletePhotos(ownerKey, ids.filter((one) => !rowsNow().some((row) => row.coverId === one)));
   }
+
+  const close = useEffectEvent(() => void tidy().catch(() => {}));
+  const onScreen = useRef(false);
+  useEffect(() => {
+    onScreen.current = true;
+    return () => {
+      onScreen.current = false;
+      close(); // **Undo** is gone too.
+    };
+  }, []);
 
   /** **Undo** is offered until the next action. */
   function forget() {
@@ -103,7 +112,7 @@ function ReviewTable() {
   function ask(rowId: string, words: string, end: string, work: Work) {
     const attempt = () =>
       runAlone({ batchId, rowId, words }, async (say) => {
-        const row = latest.current.find((one) => one.id === rowId);
+        const row = rowsNow().find((one) => one.id === rowId);
         if (!row) return; // Removed since.
         setDone("");
         await stored();
@@ -132,6 +141,7 @@ function ReviewTable() {
     const end = `Row ${number} has a new photo.`;
     return ask(id, `Reading the new photo of row ${number}…`, end, async (row, say) => {
       const onWait = (wait: number | null) => say({ wait });
+      spare.current.delete(coverId); // Left there by a try that failed.
       let unused = coverId;
       try {
         photo ??= await prepare(file);
@@ -182,6 +192,13 @@ function ReviewTable() {
     }).catch(showError);
   }
 
+  /** Lists the reasons and goes to the row, or says it at the top of another screen. */
+  function notSaved(why: string, rows: Row[], row: Row | undefined) {
+    if (!onScreen.current) return showError(new ApiError("invalid_input", why));
+    setProblem([`${why}.`, ...blockers(rows).reasons]);
+    goTo(row);
+  }
+
   async function refused(reason: unknown, again: boolean) {
     const error = toApiError(reason);
     if (isUnclear(reason, again)) {
@@ -196,21 +213,16 @@ function ReviewTable() {
       const known = new Set(genres ? subgenresOf({ genres }) : []);
       if (items.some(({ book }) => !known.has(book.subgenre_id))) await loadGenres().catch(() => {});
       const { rows } = dispatch({ type: "review/duplicates", items }).current;
-      setProblem([
-        `Nothing was saved: ${count(items.length, "book is", "books are")} already in the Catalog.`,
-        ...blockers(rows).reasons,
-      ]);
-      return goTo(rows.find((row) => items.some((item) => item.receipt === row.receipt)));
+      const words = `Nothing was saved: ${count(items.length, "book is", "books are")} already in the Catalog`;
+      return notSaved(words, rows, rows.find((row) => items.some((item) => item.receipt === row.receipt)));
     }
     if (error.code === "not_found") {
       const list = await loadGenres().catch((failed) => void showError(failed, loadGenres));
       dispatch({ type: "review/reopen" });
       if (!list) return;
       const { rows } = dispatch({ type: "genres", subgenreIds: subgenresOf(list) }).current;
-      const { reasons, first } = blockers(rows);
-      if (!first) return showError(error);
-      setProblem(["Nothing was saved: a genre was deleted meanwhile.", ...reasons]);
-      return goTo(first);
+      const { first } = blockers(rows);
+      return first ? notSaved("Nothing was saved: a genre was deleted meanwhile", rows, first) : showError(error);
     }
     dispatch({ type: "review/reopen" });
     showError(error);

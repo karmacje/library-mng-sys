@@ -13,7 +13,7 @@ import type { Genre } from "@/lib/types";
 
 /** The columns of the list on wide screens, for its header too. */
 export const COLUMNS =
-  "@4xl:grid-cols-[4.5rem_minmax(0,1.6fr)_minmax(0,1fr)_minmax(0,1fr)_minmax(0,1.1fr)_minmax(0,1.2fr)_5rem] @4xl:gap-x-2";
+  "@4xl:grid-cols-[4.5rem_minmax(0,1.6fr)_minmax(0,1fr)_minmax(0,1fr)_minmax(0,1.1fr)_minmax(0,1.2fr)_6.5rem] @4xl:gap-x-2";
 
 const TEXTS = [
   ["title", "Title"],

@@ -11,6 +11,8 @@ export const MAX_COPIES = 1_000_000;
 
 /** What the review table does to the batch. */
 export type ReviewAction =
+  /** Changes nothing: `dispatch` then returns the state of this moment, also to a screen that is closed. */
+  | { type: "review/look" }
   | { type: "review/edit"; id: string; changes: Partial<BookText> }
   /** 0 stands for anything that is not a number of copies. */
   | { type: "review/copies"; id: string; copies: number }
@@ -159,7 +161,7 @@ export type Notes = { row?: string; copies?: string } & Partial<Record<Field, st
 
 /** What to look at in a row, in words, by field. Empty when nothing is doubtful. */
 export function notes(row: Row): Notes {
-  const copies = wrongCopies(row) ? "Use a whole number from 1 to 1,000,000" : undefined;
+  const copies = wrongCopies(row) ? "Whole number, 1 to 1,000,000" : undefined;
   if (row.read === "waiting") return { row: "This cover has not been read yet.", copies };
   const found: Notes = { copies };
   for (const field of TEXTS) if (row.check.includes(field)) found[field] = `Check the ${field}`;
