@@ -46,7 +46,13 @@ function OpenDialog({ onClose, title, children }: Omit<Props, "open">) {
         <h2 id={titleId} className="min-w-0 py-2 text-lg font-semibold wrap-anywhere">
           {title}
         </h2>
-        <Button variant="plain" aria-label="Close" onClick={onClose} className="px-0!">
+        {/* Not by the second tap of a double tap on the button that opened it. */}
+        <Button
+          variant="plain"
+          aria-label="Close"
+          onClick={(event) => event.detail < 2 && onClose()}
+          className="px-0!"
+        >
           <Icon name="close" />
         </Button>
       </div>
