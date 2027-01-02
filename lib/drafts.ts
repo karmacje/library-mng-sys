@@ -1,6 +1,7 @@
 import { type DBSchema, type IDBPDatabase, openDB } from "idb";
 
 import type { Batch, State } from "@/lib/batch";
+import type { Work } from "@/lib/import-check";
 import type { Book } from "@/lib/types";
 
 /** The batches and photos kept in this browser. Nothing is read across owner keys. */
@@ -109,9 +110,34 @@ export async function deleteLoosePhotos(ownerKey: string, state: State | null): 
   if (loose.length) await deletePhotos(ownerKey, loose);
 }
 
+/** What was done to one Excel file before its import. `file` is its SHA-256, `homes` the genres chosen by block. */
+export type ImportDraft = { file: string; fixes: Work["fixes"]; fine: string[]; homes: Record<number, string> };
+const importKey = (ownerKey: string) => `lkks-import:${ownerKey}`;
+
+export function readImport(ownerKey: string, file: string): ImportDraft | null {
+  try {
+    const draft: ImportDraft = JSON.parse(localStorage.getItem(importKey(ownerKey)) ?? "null");
+    return draft.file === file ? draft : null;
+  } catch {
+    return null; // Nothing there, damaged or blocked.
+  }
+}
+
+/** One file for each owner. Storage that is full or blocked only means that it is not kept. */
+export function keepImport(ownerKey: string, draft: ImportDraft) {
+  const empty = !draft.fine.length && !Object.keys(draft.fixes).length && !Object.keys(draft.homes).length;
+  // A file that was only looked at does not replace the work on another one.
+  if (empty && !readImport(ownerKey, draft.file)) return;
+  try {
+    if (empty) localStorage.removeItem(importKey(ownerKey));
+    else localStorage.setItem(importKey(ownerKey), JSON.stringify(draft));
+  } catch {}
+}
+
 /** Every batch and photo of one owner, for signing out. For **Leave demo** the demo Catalog too. */
 export async function deleteAll(ownerKey: string): Promise<void> {
   dropLast(ownerKey);
+  globalThis.localStorage?.removeItem(importKey(ownerKey));
   const tx = (await database()).transaction(["batches", "covers", "demo_books"], "readwrite");
   await Promise.all([
     tx.objectStore("batches").delete(allOf(ownerKey)),

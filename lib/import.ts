@@ -1,7 +1,8 @@
 import { api } from "@/lib/api";
 import { ApiError } from "@/lib/errors";
+import { type Fixes, type Issue, toList } from "@/lib/import-check";
 
-/** One list of the file. A tab can hold several. `rows` is the sum of the other four numbers. */
+/** One list of the file. A tab can hold several. `rows` is the sum of the other five numbers. */
 export type ImportBlock = {
   tab: string;
   heading: string;
@@ -12,13 +13,31 @@ export type ImportBlock = {
   in_catalog: number;
   /** The same book as an earlier row of the file. */
   repeated: number;
+  /** Rows that cannot be imported. */
   problems: number;
+  /** Rows that the owner left out. */
+  skipped: number;
 };
-/** A row that cannot be imported. `heading` and `row` are null when it is about the whole tab. */
-export type ImportProblem = { tab: string; heading: string | null; row: number | null; reason: string };
-/** `copies` belong to the new Books. Of the problems only the first 200 are listed. */
-export type ImportPreview = { blocks: ImportBlock[]; copies: number; problems: ImportProblem[] };
+/** `copies` belong to the new Books. `tabs` are those that hold no list. `no_publisher` counts rows. */
+export type ImportPreview = {
+  blocks: ImportBlock[];
+  copies: number;
+  tabs: { tab: string; reason: string }[];
+  issues: Issue[];
+  no_publisher: number;
+};
 export type ImportResult = { books: number; copies: number; in_catalog: number };
+/** An earlier import. The numbers are what is there now. */
+export type EarlierImport = {
+  id: string;
+  created_at: string;
+  books: number;
+  copies: number;
+  edited: number;
+  scanned: number;
+};
+/** `kept`: Books that stay because they were scanned. */
+export type Removal = { books: number; copies: number; kept: number };
 
 const MAX_BYTES = 4 * 1024 * 1024; // The backend refuses more.
 
@@ -32,15 +51,38 @@ export async function readFile(file: File): Promise<Blob> {
   }
 }
 
+/** The body of a check and of an import: the fixes in one line, then the file. */
+export function withFixes(file: Blob, fixes: Fixes): Blob {
+  const body = new Blob([JSON.stringify({ fixes: toList(fixes) }), "\n", file]);
+  if (body.size > MAX_BYTES) {
+    throw new ApiError("invalid_input", "The file and your changes are too large together. 4 MB is the most.");
+  }
+  return body;
+}
+
+/** The SHA-256 of the file. Null where the browser has none: on a plain http address, except this computer. */
+export async function fingerprint(file: Blob): Promise<string | null> {
+  if (!globalThis.crypto?.subtle) return null;
+  const hash = new Uint8Array(await crypto.subtle.digest("SHA-256", await file.arrayBuffer()));
+  return Array.from(hash, (byte) => byte.toString(16).padStart(2, "0")).join("");
+}
+
 /** What an import would do. Changes nothing. */
-export const previewImport = (file: Blob, signal: AbortSignal) =>
-  api<ImportPreview>("/api/import/preview", { body: file, signal });
+export const previewImport = (body: Blob, signal: AbortSignal) =>
+  api<ImportPreview>("/api/import/preview", { body, signal });
 
 /** `homes` are the sub-genres, one per block. The same `id` again imports nothing and gives the first answer. */
-export function importBooks(file: Blob, id: string, homes: string[]) {
+export function importBooks(body: Blob, id: string, homes: string[]) {
   const query = new URLSearchParams([["import_id", id], ...homes.map((home) => ["subgenre_id", home])]);
-  return api<ImportResult>(`/api/import?${query}`, { body: file });
+  return api<ImportResult>(`/api/import?${query}`, { body });
 }
+
+export const earlierImports = async (signal: AbortSignal) =>
+  (await api<{ items: EarlierImport[] }>("/api/import", { signal })).items;
+
+/** The same one again removes nothing and gives the first answer. */
+export const removeImport = (id: string) =>
+  api<Removal>(`/api/import/${encodeURIComponent(id)}`, { method: "DELETE" });
 
 const count = (number: number, one: string, many: string) =>
   `${number.toLocaleString("en")} ${number === 1 ? one : many}`;
@@ -48,15 +90,17 @@ const books = (number: number, kind = "") => count(number, `${kind}book`, `${kin
 const copies = (number: number) => count(number, "copy", "copies");
 
 /** The whole preview in sentences. The first one is the most important. */
-export function summary({ blocks, copies: all }: ImportPreview): string[] {
-  const sum = (key: "new" | "in_catalog" | "repeated" | "problems") => blocks.reduce((n, block) => n + block[key], 0);
-  const [fresh, known, repeated, problems] = [sum("new"), sum("in_catalog"), sum("repeated"), sum("problems")];
+export function summary({ blocks, copies: all }: Pick<ImportPreview, "blocks" | "copies">): string[] {
+  const sum = (key: "new" | "in_catalog" | "repeated" | "problems" | "skipped") => blocks.reduce((n, block) => n + block[key], 0);
+  const [fresh, known, repeated] = [sum("new"), sum("in_catalog"), sum("repeated")];
+  const [problems, skipped] = [sum("problems"), sum("skipped")];
   return [
     fresh ? `${books(fresh, "new ")}, with ${copies(all)}.` : "There is no new book in this file.",
     known && `${books(known)} already in the Catalog. Nothing changes there.`,
     repeated &&
       `${count(repeated, "row repeats", "rows repeat")} a book of this file. ${repeated === 1 ? "Its" : "Their"} copies are added up.`,
     problems && `${count(problems, "row", "rows")} cannot be imported.`,
+    skipped && `${count(skipped, "row", "rows")} left out, as you chose.`,
   ].filter((line) => typeof line === "string");
 }
 
@@ -67,6 +111,7 @@ export const blockLine = (block: ImportBlock) =>
     block.in_catalog && `${block.in_catalog.toLocaleString("en")} in the Catalog`,
     block.repeated && `${block.repeated.toLocaleString("en")} repeated`,
     block.problems && `${block.problems.toLocaleString("en")} cannot be imported`,
+    block.skipped && `${block.skipped.toLocaleString("en")} left out`,
   ]
     .filter(Boolean)
     .join(", ");
@@ -75,6 +120,27 @@ export const done = ({ books: added, copies: all, in_catalog: known }: ImportRes
   [
     added ? `${books(added)} imported, with ${copies(all)}.` : "No book was new.",
     known && `${books(known)} already in the Catalog.`,
+  ]
+    .filter(Boolean)
+    .join(" ");
+
+/** "8,655 books with 9,900 copies" */
+export const size = ({ books: all, copies: number }: { books: number; copies: number }) =>
+  `${books(all)} with ${copies(number)}`;
+
+/** What is lost and what stays, before an import is removed. */
+export const removalWords = ({ edited, scanned }: EarlierImport) =>
+  [
+    "Books that were in the Catalog before stay as they are.",
+    scanned && `${books(scanned)} scanned since then ${scanned === 1 ? "stays, with its" : "stay, with their"} photos.`,
+    edited && `Changes you made to ${books(edited)} since the import are lost.`,
+    "You can import the file again afterwards.",
+  ].filter((line) => typeof line === "string");
+
+export const removed = (result: Removal) =>
+  [
+    `${books(result.books)} removed, with ${copies(result.copies)}.`,
+    result.kept && `${books(result.kept)} scanned since then ${result.kept === 1 ? "stays" : "stay"}.`,
   ]
     .filter(Boolean)
     .join(" ");
