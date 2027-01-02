@@ -92,6 +92,7 @@ testBoth("import", async ({ page, request }) => {
   await choose(page, file);
 
   const status = dialog(page).getByRole("status");
+  await expect(dialog(page).getByText("Nothing is saved yet.", { exact: true })).toBeVisible();
   await expect(status.locator("p")).toHaveText([
     "4 new books, with 9 copies.",
     "1 row repeats a book of this file. Its copies are added up.",
@@ -169,6 +170,10 @@ test("interrupted", async ({ page, request }) => {
   await importButton(page).click();
   await expect(alerts(page)).toContainText("There is no connection.");
   await expect(dialog(page).getByLabel("Genre")).toBeDisabled();
+  await expect(dialog(page)).toContainText("The books may be imported already. Trying again never imports them twice.");
+  await expect(dialog(page)).not.toContainText("Nothing is saved yet.");
+  // The Catalog behind the dialog has them.
+  await expect(page.getByText("4 books", { exact: true })).toBeVisible();
   await dialog(page).getByRole("button", { name: "Try again" }).click();
   await expect(page.getByText("2 books imported, with 4 copies.")).toBeVisible();
   await expect(dialog(page)).toBeHidden();

@@ -86,6 +86,8 @@ export function ImportDialog({ file, id, onChoose, onClose }: Props) {
       window.dispatchEvent(new Event(BOOKS_SAVED));
     } catch (reason) {
       const open = isUnclear(reason, before);
+      // The Catalog behind this dialog may be out of date.
+      if (open) window.dispatchEvent(new Event(BOOKS_SAVED));
       if (closed.aborted) return showError(reason, () => send(sent, open));
       setUnclear(open);
       const error = toApiError(reason);
@@ -136,6 +138,7 @@ export function ImportDialog({ file, id, onChoose, onClose }: Props) {
             )}
           </div>
         )}
+        {fresh > 0 && !importing && !unclear && <p className="text-sm text-muted">Nothing is saved yet.</p>}
         {preview && !!preview.problems.length && <Problems problems={preview.problems} blocks={preview.blocks} />}
         {preview && fresh > 0 && (
           <div ref={list} className="grid gap-3">
@@ -157,6 +160,12 @@ export function ImportDialog({ file, id, onChoose, onClose }: Props) {
           // Stays in view: on a phone the lists are several screens long.
           <div className="sticky -bottom-5 -mx-5 -mb-5 grid gap-3 border-t border-line bg-paper px-5 py-3">
             {failed && <ErrorNotice error={failed} onAction={start} />}
+            {unclear && !importing && (
+              <p className="text-sm">
+                The books may be imported already. Trying again never imports them twice. Until then the genres cannot be
+                changed.
+              </p>
+            )}
             {fresh > 0 ? (
               <Button
                 busy={importing}
