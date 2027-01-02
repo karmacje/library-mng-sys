@@ -616,7 +616,7 @@ Stories: US-7. Depends on: BE-6. All owner only.
 ### Behaviour
 
 - `GET /api/books`: `q` (max 200), `genre_id`, `subgenre_id`, `sort` (`title` default, `copies`), `page` (1 to 100000). Unknown query keys: `invalid_input`.
-- `list_books`: filters combine with AND. `q` is `position(lower(q) in lower(title || ' ' || author || ' ' || publisher))`, so `%` and `_` are literal. Order: `title` = `lower(title), id`; `copies` = `copies desc, lower(title), id`. Returns `items`, `total`, `page` (clamped to `pages`), `pages` (at least 1). `p_page` null returns every row.
+- `list_books`: filters combine with AND. `q` is `position(lower(q) in lower(title || ' ' || author || ' ' || publisher))`, so `%` and `_` are literal. Order: `title` = `lower(title), id`; `copies` = `copies desc, lower(title), id`. Returns `items`, `total`, `copies` (of all Books found, on every page), `page` (clamped to `pages`), `pages` (at least 1). `p_page` null returns every row.
 - `GET /api/books/export`: same filters, `list_books` with `p_page` null. One `jsonb` value, so PostgREST's row limit does not cut it.
 - CSV: UTF-8 BOM, `csv.writer(quoting=QUOTE_ALL, lineterminator="\r\n")`, header `title,author,publisher,copies,genre,sub_genre`. `StreamingResponse`, `text/csv; charset=utf-8`, `Content-Disposition: attachment; filename="catalog.csv"`.
 - Safe cell: if it starts with tab, CR or LF, or its first non-whitespace character is `= + - @`, prefix `'`.

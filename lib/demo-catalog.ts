@@ -129,7 +129,8 @@ export const demoCatalog = (genres: Genre[]): CatalogSource => ({
       );
     const pages = Math.max(1, Math.ceil(found.length / PAGE));
     const shown = Math.min(Math.max(1, page), pages);
-    return { items: found.slice((shown - 1) * PAGE, shown * PAGE), total: found.length, page: shown, pages };
+    const copies = found.reduce((sum, book) => sum + book.copies, 0);
+    return { items: found.slice((shown - 1) * PAGE, shown * PAGE), total: found.length, copies, page: shown, pages };
   },
 
   edit: (id, changes) =>

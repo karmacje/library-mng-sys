@@ -164,7 +164,7 @@ test("filters in the URL", async ({ page, request }) => {
 
   // A genre that does not exist is no filter.
   await page.goto(`/catalog?genre_id=${UNKNOWN}&subgenre_id=${UNKNOWN}`);
-  await expect(page.getByRole("status")).toHaveText("34 books");
+  await expect(page.getByRole("status")).toHaveText("You have 38 books34 different titles. Some have several copies.");
   await expect(button(page, "All genres")).toHaveAttribute("aria-pressed", "true");
 
   // While the genre list is slow, its filter stays, also when something else changes.

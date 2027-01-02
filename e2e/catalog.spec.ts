@@ -67,6 +67,7 @@ test("search, filter, sort and page", async ({ request }) => {
   expect(await list(request, { q: "nothing", page: 9 })).toEqual({
     items: [],
     total: 0,
+    copies: 0,
     page: 1,
     pages: 1,
   });

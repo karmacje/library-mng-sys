@@ -67,9 +67,11 @@ describe("same rules", () => {
     const last = { total: 25, page: 2, pages: 2, items: [{ title: "Book 24" }] };
     expect(await catalog.list({ page: 2 })).toMatchObject(last);
     expect(await catalog.list({ page: 9 })).toMatchObject(last);
+    await catalog.edit((await bookOf("Book 01")).id, { copies: 4 });
+    expect(await catalog.list({ page: 2 })).toMatchObject({ total: 25, copies: 28 }); // of both pages
     await catalog.remove((await bookOf("Book 00")).id);
     expect(await catalog.list({ page: 2 })).toMatchObject({ total: 24, page: 1, pages: 1 });
-    expect(await catalog.list({ q: "none" })).toEqual({ items: [], total: 0, page: 1, pages: 1 });
+    expect(await catalog.list({ q: "none" })).toEqual({ items: [], total: 0, copies: 0, page: 1, pages: 1 });
   });
 
   test("the names of genres are those of now", async () => {

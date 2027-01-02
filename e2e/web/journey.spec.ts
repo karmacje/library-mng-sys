@@ -131,7 +131,7 @@ testBoth("owner", async ({ page, request, photo }) => {
     await menu(page, "Catalog").click();
     await expect(titles(page)).toHaveText(["Dune", "Emma"]);
     await button(page, "True stories").click();
-    await expect(page.getByText("2 books found")).toBeVisible();
+    await expect(page.getByText("6 books found")).toBeVisible();
     await expect(page.getByRole("list", { name: "Books" })).toContainText("True stories");
   });
 

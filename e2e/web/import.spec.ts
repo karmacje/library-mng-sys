@@ -121,6 +121,9 @@ testBoth("import", async ({ page, request }) => {
   await importButton(page).click();
   await expect(dialog(page)).toBeHidden();
   await expect(page.getByText("4 books imported, with 9 copies.")).toBeVisible();
+  await expect(page.getByText("You have 9 books", { exact: true })).toBeVisible();
+  await expect(page.getByText("4 different titles. Some have several copies.")).toBeVisible();
+  await expectNoSidewaysScroll(page);
   await expect(books(page).getByRole("listitem").getByRole("button")).toHaveText([
     "Glass Harbour",
     "Night Ferry",
@@ -173,7 +176,7 @@ test("interrupted", async ({ page, request }) => {
   await expect(dialog(page)).toContainText("The books may be imported already. Trying again never imports them twice.");
   await expect(dialog(page)).not.toContainText("Nothing is saved yet.");
   // The Catalog behind the dialog has them.
-  await expect(page.getByText("4 books", { exact: true })).toBeVisible();
+  await expect(page.getByText("You have 8 books", { exact: true })).toBeVisible();
   await dialog(page).getByRole("button", { name: "Try again" }).click();
   await expect(page.getByText("2 books imported, with 4 copies.")).toBeVisible();
   await expect(dialog(page)).toBeHidden();
@@ -192,7 +195,7 @@ test("interrupted", async ({ page, request }) => {
   await importButton(page).click();
   await arrived;
   await page.reload();
-  await expect(page.getByText("6 books")).toBeVisible();
+  await expect(page.getByText("You have 12 books")).toBeVisible();
   await choose(page, third);
   await expect(dialog(page).getByRole("status").locator("p")).toHaveText([
     "There is no new book in this file.",

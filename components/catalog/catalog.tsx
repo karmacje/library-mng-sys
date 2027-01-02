@@ -67,11 +67,11 @@ export function Catalog() {
         <div
           ref={summary}
           tabIndex={-1}
-          className="flex min-h-11 scroll-mt-4 flex-wrap items-center justify-between gap-x-4 gap-y-2"
+          className="flex min-h-12 scroll-mt-4 flex-wrap items-center justify-between gap-x-4 gap-y-2"
         >
-          <p role="status" className="text-sm text-muted">
-            {status({ known, loading, page, error: !!error, filtered })}
-          </p>
+          <div role="status">
+            <Count known={known} loading={loading} page={page} error={!!error} filtered={filtered} />
+          </div>
           {source.exportCsv && (
             <div className="flex flex-wrap gap-2">
               <ImportButton />
@@ -121,15 +121,26 @@ export function Catalog() {
 
 const filterKey = (filter: Filter) => JSON.stringify(filter);
 
-type Status = { known: boolean; loading: boolean; error: boolean; page: BookPage | null; filtered: boolean };
+type CountProps = { known: boolean; loading: boolean; error: boolean; page: BookPage | null; filtered: boolean };
 
-function status({ known, loading, error, page, filtered }: Status): string {
-  if (!known) return "Waiting for the genre list…";
-  if (loading) return "Loading books…";
-  if (error || !page) return "The books could not be loaded.";
-  if (page.total === 0) return filtered ? "No books found." : "No books yet.";
-  const books = page.total === 1 ? "1 book" : `${page.total.toLocaleString("en")} books`;
-  return filtered ? `${books} found` : books;
+/** Every copy counts as a book: that is how many stand on the shelves. Below it, how many different ones. */
+function Count({ known, loading, error, page, filtered }: CountProps) {
+  const note = (text: string) => <p className="text-sm text-muted">{text}</p>;
+  if (!known) return note("Waiting for the genre list…");
+  if (loading) return note("Loading books…");
+  if (error || !page) return note("The books could not be loaded.");
+  if (page.total === 0) return note(filtered ? "No books found." : "No books yet.");
+  const books = page.copies === 1 ? "1 book" : `${page.copies.toLocaleString("en")} books`;
+  const titles =
+    page.total === 1
+      ? "All copies of one title."
+      : `${page.total.toLocaleString("en")} different titles. Some have several copies.`;
+  return (
+    <>
+      <p className="text-lg font-semibold">{filtered ? `${books} found` : `You have ${books}`}</p>
+      {page.copies > page.total && note(titles)}
+    </>
+  );
 }
 
 /** Says which filters are on. */

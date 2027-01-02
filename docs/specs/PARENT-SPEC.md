@@ -138,7 +138,7 @@ Reply: `{"request_id", "items": [{"receipt", "result": "created" | "copies_added
 
 | Request | Detail |
 |---|---|
-| `GET /api/books` | Query: `q`, `genre_id`, `subgenre_id`, `sort` (`title`, `copies`), `page`. Reply: `items`, `total`, `page`, `pages`; 24 per page. `q` is literal text of at most 200 characters, case ignored, over title, author and publisher |
+| `GET /api/books` | Query: `q`, `genre_id`, `subgenre_id`, `sort` (`title`, `copies`), `page`. Reply: `items`, `total`, `copies`, `page`, `pages`; 24 per page. `total` Books were found, with `copies` copies. The screen shows the copies first. `q` is literal text of at most 200 characters, case ignored, over title, author and publisher |
 | `GET /api/books/export` | Same filters, all rows. Columns: title, author, publisher, copies, genre, sub_genre |
 | `PATCH /api/books/{id}` | Any of `title`, `author`, `publisher`, `copies`, `subgenre_id`. Reply: the Book. An edit that would equal another Book gives 409 `duplicate` |
 | `DELETE /api/books/{id}` | 204. The screen asks for confirmation, and then deletes the photos |

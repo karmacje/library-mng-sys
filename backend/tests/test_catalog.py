@@ -84,6 +84,7 @@ def test_filters(owner, add):
             }
         ],
         "total": 1,
+        "copies": 2,
         "page": 1,
         "pages": 1,
     }
@@ -122,7 +123,7 @@ def test_bad_query(owner):
 
 def test_paging_sort(owner, add):
     empty = owner.get("/api/books", params={"page": 7}).json()
-    assert empty == {"items": [], "total": 0, "page": 1, "pages": 1}
+    assert empty == {"items": [], "total": 0, "copies": 0, "page": 1, "pages": 1}
 
     names = [f"{'B' if i % 2 else 'b'}ook {i:02}" for i in range(49)]
     for i, name in reversed(list(enumerate(names))):
@@ -130,7 +131,8 @@ def test_paging_sort(owner, add):
     pages = [owner.get("/api/books", params={"page": n}).json() for n in (1, 2, 3, 99)]
     assert [len(page["items"]) for page in pages] == [24, 24, 1, 1]
     assert [page["page"] for page in pages] == [1, 2, 3, 3]
-    assert {(page["total"], page["pages"]) for page in pages} == {(49, 3)}
+    # 1, 2 and 3 copies in turn. All of them, on every page.
+    assert {(page["total"], page["copies"], page["pages"]) for page in pages} == {(49, 97, 3)}
     assert [book["title"] for page in pages[:3] for book in page["items"]] == names
 
     by_copies = [

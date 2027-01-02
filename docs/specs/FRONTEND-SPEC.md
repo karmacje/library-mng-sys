@@ -511,6 +511,7 @@ interface CatalogSource {
 
 - Delete asks first and names the title and the number of copies.
 - After a change the list is loaded again. If the page is now empty, the server gives the last page.
+- Above the list the copies count first, as that is how many books stand on the shelves: "You have 12 books", and smaller "9 different titles. Some have several copies." With filters: "12 books found".
 - **Export CSV** uses the current filters. It is fetched with the sign-in header and then saved as `catalog.csv`: a plain link would have no header.
 - Typing in the search box makes one place in the history until the box loses the focus, Enter is pressed or another filter changes.
 - With a genre in the URL, the books are asked for only once the genre list is there.

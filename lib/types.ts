@@ -60,7 +60,8 @@ export type SaveResult = {
 export type SaveDuplicate = { receipt: string; book: Book };
 
 /** `GET /api/books` and `PATCH /api/books/{id}` */
-export type BookPage = { items: Book[]; total: number; page: number; pages: number };
+/** `total` Books were found, on all pages together, with `copies` copies. */
+export type BookPage = { items: Book[]; total: number; copies: number; page: number; pages: number };
 export type BookChanges = Partial<BookText & { copies: number; subgenre_id: string }>;
 
 /** `POST /api/taxonomy` */
