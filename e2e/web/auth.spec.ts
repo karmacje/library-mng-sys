@@ -46,15 +46,26 @@ async function expire(page: Page) {
   await page.route(/\/auth\/v1\/token\?grant_type=refresh_token/, refuse(400, "refresh_token_not_found"));
 }
 
-/** Opens `/scan`, and the session ends by itself while the page is open. */
+/**
+ * Opens `/scan`, and the session ends by itself while the page is open. Returns the list of the `/api` requests
+ * sent from then on, which keeps growing.
+ */
 async function openAndExpire(page: Page) {
   await failApi(page, TAXONOMY, "database_unavailable", { times: 1 });
   await page.goto("/scan");
   await expect(button(page, "Try again")).toBeVisible();
   await expire(page);
+  const sent = apiRequests(page);
   await button(page, "Try again").click();
   await expect(alerts(page)).toContainText("You are signed out.");
   expect(await stored(page)).toBeNull();
+  return sent;
+}
+
+function apiRequests(page: Page) {
+  const sent: string[] = [];
+  page.on("request", (request) => void (request.url().includes("/api/") && sent.push(request.url())));
+  return sent;
 }
 
 const batch = () => ({ ...newBatch(), phase: "review" as const, rows: [newRow({ read: "ok", title: "Kept book" })] });
@@ -192,7 +203,11 @@ test("sign out clears the batch", async ({ page, context }) => {
     await expect(question).toHaveCount(0);
     expect((await drafts(page)).photos).toBe(2);
 
-    if (offline) await expire(page); // Supabase then tries to renew it first, for half a minute
+    if (offline) {
+      // Without a connection a renewal gets no answer, and Supabase keeps trying for half a minute.
+      await expire(page);
+      await page.route(/grant_type=refresh_token/, (route) => route.abort("internetdisconnected"));
+    }
     await context.setOffline(offline);
     await button(page, "Sign out").click();
     await question.getByRole("button", { name: "Sign out and delete" }).click();
@@ -203,6 +218,15 @@ test("sign out clears the batch", async ({ page, context }) => {
     expect(await stored(page)).toBeNull();
     expect(await drafts(page)).toEqual({ batches: [], photos: 0 });
   }
+});
+
+test("sign out asks when only the next batch has books", async ({ page }) => {
+  await signIn(page);
+  await seedBatch(page, newBatch());
+  await seedBatch(page, { ...batch(), phase: "collecting" }, [], "next");
+  await page.goto("/scan");
+  await button(page, "Sign out").click();
+  await expect(page.getByRole("dialog")).toContainText("Your batch is not saved yet.");
 });
 
 test("sign out without a batch does not ask", async ({ page }) => {
@@ -227,9 +251,8 @@ test("sign out also ends the other tabs", async ({ page, context }) => {
 test("no silent demo", async ({ page }) => {
   await startDemo(page); // used before the owner signed in
   await signIn(page);
-  await openAndExpire(page);
-  const sent: string[] = [];
-  page.on("request", (request) => void (request.url().includes("/api/") && sent.push(request.url())));
+  // The refused request is the first that could have gone out as a demo request.
+  const sent = await openAndExpire(page);
   for (const name of ["Catalog", "Genres", "Scan"]) {
     await page.getByRole("navigation").getByRole("link", { name }).click();
     await expect(page.getByRole("heading", { level: 1, name })).toBeVisible();
@@ -268,6 +291,34 @@ test("another account sees nothing of the first", async ({ page }) => {
   expect(await drafts(page)).toEqual({ batches: [`owner:${OWNER_ID} current`], photos: 1 });
 });
 
+test("a double tap or a second Enter sends the password once", async ({ page }) => {
+  await mockAuth(page);
+  let tries = 0;
+  await page.route(TOKEN, async (route) => {
+    tries++;
+    await new Promise((resolve) => setTimeout(resolve, 500));
+    await route.fallback();
+  });
+  for (const twice of [
+    () => form(page).getByRole("button", { name: "Sign in", exact: true }).dblclick(),
+    async () => {
+      await form(page).getByLabel("Password").press("Enter");
+      await page.keyboard.press("Enter");
+    },
+  ]) {
+    tries = 0;
+    await page.goto("/");
+    await button(page, "Sign in").click();
+    await form(page).getByLabel("Email").fill("owner@example.test");
+    await form(page).getByLabel("Password").fill("right password");
+    await twice();
+    await expect(page).toHaveURL("/scan");
+    expect(tries).toBe(1);
+    await button(page, "Sign out").click();
+    await expect(page).toHaveURL("/");
+  }
+});
+
 testBoth("accessible", async ({ page }) => {
   await mockAuth(page);
   await page.goto("/");
@@ -284,7 +335,35 @@ testBoth("accessible", async ({ page }) => {
   await page.keyboard.press("Enter");
   await page.keyboard.type("owner@example.test");
   await page.keyboard.press("Tab");
-  await page.keyboard.type("right password");
+  await page.keyboard.type("a wrong password");
+  allowConsole(page, /status of 400/);
+  await page.route(TOKEN, refuse(400, "invalid_credentials"), { times: 1 });
+  await page.keyboard.press("Enter");
+  await expect(form(page).getByRole("alert")).toContainText("wrong");
+  await expectAccessible(page);
+
   await page.keyboard.press("Enter");
   await expect(page).toHaveURL("/scan");
+  await expect(button(page, "Sign out")).toBeVisible();
+  await expectAccessible(page);
+});
+
+test("accessible: the sign-out question and the signed-out message", async ({ page }) => {
+  await signIn(page);
+  await seedBatch(page, batch());
+  await page.goto("/scan");
+  await button(page, "Sign out").focus();
+  await page.keyboard.press("Enter");
+  await expect(page.getByRole("dialog")).toBeVisible();
+  await expectAccessible(page);
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await expect(button(page, "Sign out")).toBeFocused();
+
+  await openAndExpire(page);
+  await expectAccessible(page);
+  await button(page, "Sign in").focus();
+  await page.keyboard.press("Enter");
+  await expect(form(page).getByLabel("Email")).toBeFocused();
+  await expectAccessible(page);
 });
