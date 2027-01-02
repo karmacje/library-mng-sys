@@ -260,7 +260,7 @@ export function ImportFile({ file, id, onChoose, onClose, stay }: Props) {
           words={
             restored
               ? "What you did with this file last time is back."
-              : `You have changed or left out ${count(decided, "row")} so far.`
+              : `You have made a choice for ${count(decided, "row")} so far.`
           }
           locked={locked}
           onPress={() => press("check", startOver)}
@@ -284,7 +284,7 @@ export function ImportFile({ file, id, onChoose, onClose, stay }: Props) {
       )}
       {fine > 0 && (
         <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 text-sm">
-          <p>{`You called ${count(fine, "case")} fine.`}</p>
+          <p>{`You kept ${count(fine, "case")} as in the file.`}</p>
           <Button
             variant="secondary"
             disabled={locked}

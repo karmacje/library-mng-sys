@@ -278,7 +278,7 @@ export function readEdit(kind: Kind, old: Texts, typed: Typed): Edit {
   const fix: RowFix = {};
   for (const field of TEXTS) {
     const text = oneLine(typed[field]);
-    if (field === "title" && !text) problems.title = "Type a title, or leave the row out.";
+    if (field === "title" && !text) problems.title = "Type a title, or press Cancel and then Do not import.";
     else if ([...text].length > MAX_TEXT) problems[field] = "This is too long. 1,000 characters is the most.";
     // A cell that could not be read looks empty here, so this row sends all of its texts.
     else if (text !== old[field] || kind === "text") fix[field] = text;
@@ -348,6 +348,6 @@ export function restWords(cases: Case[], done: Set<string>, refused: number): st
   const number = open.toLocaleString("en");
   return [
     open && `Not looked at yet: ${number} ${open === 1 ? "case. It is" : "cases. They are"} imported as in the file.`,
-    refused && `${count(refused, "row", "rows")} cannot be imported and ${refused === 1 ? "is" : "are"} left out.`,
+    refused && `${count(refused, "row", "rows")} cannot be imported. You can still import the rest.`,
   ].filter((line) => typeof line === "string");
 }

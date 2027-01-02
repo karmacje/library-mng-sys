@@ -44,7 +44,7 @@ describe("words", () => {
       "1 book already in the Catalog. Nothing changes there.",
       "1 row repeats a book of this file. Its copies are added up.",
       "2 rows cannot be imported.",
-      "3 rows left out, as you chose.",
+      "3 rows not imported, as you chose.",
     ]);
     expect(summary({ blocks: [block({ rows: 2, in_catalog: 2 })], copies: 0 })).toEqual([
       "There is no new book in this file.",
@@ -52,7 +52,7 @@ describe("words", () => {
     ]);
     expect(blocks.map(blockLine)).toEqual([
       "1,201 rows: 1,200 new, 1 repeated",
-      "7 rows: 1 new, 1 in the Catalog, 2 cannot be imported, 3 left out",
+      "7 rows: 1 new, 1 in the Catalog, 2 cannot be imported, 3 not imported, as you chose",
     ]);
   });
 

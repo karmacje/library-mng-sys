@@ -212,6 +212,8 @@ Branch `feature/import-check`, migration `20270102000500_import_remove.sql`. The
 
 **Flow.** **Import** opens the dialog with **Choose Excel file** and the earlier imports. After choosing: the numbers, the flagged rows, the lists with their genres, **Import**. Python finds the problems. Nothing is changed by itself: the owner uses a suggestion, edits, leaves a row out, or says that it is fine. Rows that nobody looked at are imported as they are, or left out if they cannot be imported, and the dialog says how many.
 
+Each group of flagged rows explains itself: what was found, why it matters, what each of its buttons does, and what happens when none is pressed. The buttons say their effect, such as **Do not import** and **Keep as it is**.
+
 After a change the main button is **Check again**, and only then **Import**. So what is imported is what was shown. The server applies the same fixes and every check again when importing.
 
 The fixes are kept in `localStorage`, one slot per owner, with the SHA-256 of the file: closing the dialog or the browser loses nothing, and the same file chosen again has them back. Signing out deletes them with the drafts.

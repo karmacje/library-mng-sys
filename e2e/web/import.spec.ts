@@ -115,8 +115,9 @@ testBoth("import", async ({ page, request }) => {
   await expect(list(page, "Manga").getByLabel("Genre")).toHaveValue(MANGA);
   await expect(list(page, long).getByLabel("Genre")).toHaveValue("");
   const untitled = await flagged(page, "No title");
+  await expect(untitled.locator("dt")).toHaveText(["Edit", "Do not import", "If you skip this"]);
   await expect(row(untitled, "No title")).toContainText("Row 6 of Manga, tab SHELF ONE");
-  await expect(dialog(page)).toContainText("1 row cannot be imported and is left out.");
+  await expect(dialog(page)).toContainText("1 row cannot be imported. You can still import the rest.");
   await expectAccessible(page);
   await expectNoSidewaysScroll(page);
   // The dialog scrolls by itself, so the page's width says nothing about it.
@@ -263,8 +264,18 @@ testBoth("check", async ({ page, request }) => {
   ]);
   await list(page, "Unknown").getByLabel("Genre").selectOption(HISTORY);
 
-  // A suggestion says what it does before it is used.
+  // Each group says what was found, why it matters, and what its own buttons do.
   const capitals = await flagged(page, "Capital letters");
+  await expect(capitals).toContainText("What was found:");
+  await expect(capitals).toContainText("Why it matters:");
+  await expect(capitals.locator("dt")).toHaveText([
+    "Use suggestion",
+    "Keep as it is",
+    "Edit",
+    "Do not import",
+    "If you skip this",
+  ]);
+  // A suggestion says what it does before it is used.
   await expect(row(capitals, "PAPER LANTERN")).toContainText("Suggestion: Title becomes “Paper Lantern”.");
   await press(capitals, "Use suggestion");
   await expect(row(capitals, "Paper Lantern")).toContainText("Changed. Title was “PAPER LANTERN”.");
@@ -304,13 +315,13 @@ testBoth("check", async ({ page, request }) => {
   await expect(alerts(page)).toHaveCount(0);
 
   const untitled = await flagged(page, "No title");
-  await expect(untitled.getByRole("button", { name: "It is fine" })).toHaveCount(0);
-  await press(untitled, "Leave out");
-  await expect(row(untitled, "No title")).toContainText("Left out.");
+  await expect(untitled.getByRole("button", { name: "Keep as it is" })).toHaveCount(0);
+  await press(untitled, "Do not import");
+  await expect(row(untitled, "No title")).toContainText("Not imported.");
 
   const pasted = await flagged(page, "Pasted twice");
   await expect(pasted).toContainText("Rows 6 to 8 repeat rows 3 to 5.");
-  await press(pasted, "Leave all out");
+  await press(pasted, "Do not import the repeats");
 
   const series = await flagged(page, "Mixed-up series");
   await press(series, "Use for all 6 rows");
@@ -348,10 +359,10 @@ testBoth("check", async ({ page, request }) => {
   ]);
   await expect(repeated).toContainText("Glass Harbour");
   await expect(repeated).not.toContainText("Salt Road");
-  await expect(status(page).filter({ hasText: "left out, as you chose" })).toHaveText("4 rows left out, as you chose.");
-  await expect(dialog(page)).toContainText("1 row cannot be imported and is left out.");
+  await expect(status(page).filter({ hasText: "not imported, as you chose" })).toHaveText("4 rows not imported, as you chose.");
+  await expect(dialog(page)).toContainText("1 row cannot be imported. You can still import the rest.");
   await expect(dialog(page)).toContainText("Not looked at yet: 1 case. It is imported as in the file.");
-  await expect(dialog(page)).toContainText("You have changed or left out 13 rows so far.");
+  await expect(dialog(page)).toContainText("You have made a choice for 13 rows so far.");
   await expect(list(page, "Unknown").getByLabel("Genre")).toHaveValue(HISTORY);
   await expectAccessible(page);
   expect(await stored(request)).toEqual([]);
@@ -380,8 +391,8 @@ testBoth("undo", async ({ page, request }) => {
   await page.goto("/catalog");
   await choose(page, file);
   await list(page, "Unknown").getByLabel("Genre").selectOption(HISTORY);
-  await press(await flagged(page, "No title"), "Leave out");
-  await press(await flagged(page, "No author"), "It is fine");
+  await press(await flagged(page, "No title"), "Do not import");
+  await press(await flagged(page, "No author"), "Keep as it is");
   await press(await flagged(page, "Capital letters"), "Use suggestion");
   const series = await flagged(page, "Mixed-up series");
   await press(series, "Cy Marsh (3 rows)");
@@ -392,7 +403,7 @@ testBoth("undo", async ({ page, request }) => {
   // One row of the series, after the check. Nothing can be imported until the next one.
   let changes = await flagged(page, "Your changes");
   await expect(changes.locator("summary")).toHaveText("Your changes 8 rows");
-  await expect(row(changes, "No title")).toContainText("Left out.");
+  await expect(row(changes, "No title")).toContainText("Not imported.");
   const kite = row(changes, "Copper Kite 2");
   await expect(kite).toContainText("Changed. Author was “Di Vale”.");
   await press(kite, "Undo");
@@ -429,11 +440,11 @@ testBoth("undo", async ({ page, request }) => {
 
   // What was fine is shown again without a check.
   await expect(dialog(page).locator("summary", { hasText: "No author" })).toHaveCount(0);
-  await expect(dialog(page)).toContainText("You called 1 case fine.");
+  await expect(dialog(page)).toContainText("You kept 1 case as in the file.");
   await press(dialog(page), "Show them again");
   await expect(dialog(page).locator("summary", { hasText: "No author" })).toHaveText("No author 1 to check");
   await expect(dialog(page).getByRole("heading", { name: "Check these first" })).toBeFocused();
-  await expect(dialog(page)).not.toContainText("You called");
+  await expect(dialog(page)).not.toContainText("You kept");
 
   await importButton(page).click();
   await expect(page.getByText(/books imported, with/)).toBeVisible();
@@ -526,7 +537,7 @@ test("many rows", async ({ page }) => {
   await expect(cards).toHaveCount(40);
   await expect(cards.nth(20)).toBeFocused();
 
-  await press(unknown, "All fine");
+  await press(unknown, "Keep all 1,100 as they are");
   await expect(unknown.locator("summary")).toHaveText("No author Done");
   await expect(unknown.getByRole("button", { name: "Undo all" })).toBeFocused();
   await press(unknown, "Undo all");
@@ -537,7 +548,7 @@ test("many rows", async ({ page }) => {
   await expect(dialog(page)).toContainText("You have changed 1,100 rows.");
   // Pressing stays fast.
   const start = Date.now();
-  for (let n = 0; n < 5; n++) await cards.nth(n).getByRole("button", { name: "Leave out" }).click();
+  for (let n = 0; n < 5; n++) await cards.nth(n).getByRole("button", { name: "Do not import" }).click();
   expect(Date.now() - start).toBeLessThan(5000);
   await press(dialog(page), "Check again");
   await expect(importButton(page)).toHaveText("Import 1,095 books");
@@ -558,15 +569,15 @@ test("kept fixes", async ({ page }) => {
   await signIn(page);
   await page.goto("/catalog");
   await choose(page, file);
-  await press(await flagged(page, "No title"), "Leave out");
-  await press(await flagged(page, "No author"), "It is fine");
+  await press(await flagged(page, "No title"), "Do not import");
+  await press(await flagged(page, "No author"), "Keep as it is");
   await list(page, "Unknown").getByLabel("Genre").selectOption(HISTORY);
 
   await page.reload();
   await choose(page, file);
   const back = dialog(page).getByText("What you did with this file last time is back.");
   await expect(back).toBeVisible();
-  await expect(status(page).last()).toHaveText("1 row left out, as you chose.");
+  await expect(status(page).last()).toHaveText("1 row not imported, as you chose.");
   await expect(dialog(page).locator("summary", { hasText: /No title|No author/ })).toHaveCount(0);
   await expect(list(page, "Unknown").getByLabel("Genre")).toHaveValue(HISTORY);
   expect(await kept()).toBe(1);
@@ -595,7 +606,7 @@ test("kept fixes", async ({ page }) => {
   await expect(dialog(page).locator("summary", { hasText: "No title" })).toBeVisible();
   expect(await kept()).toBe(0);
 
-  await press(await flagged(page, "No title"), "Leave out");
+  await press(await flagged(page, "No title"), "Do not import");
   await expect.poll(kept).toBe(1);
   await press(dialog(page), "Close");
   await page.getByRole("button", { name: "Sign out" }).click();

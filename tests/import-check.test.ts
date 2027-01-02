@@ -204,7 +204,7 @@ describe("what is still open", () => {
     const title = one({ kind: "title", rows: [row(5, { title: "" })] });
     expect(restWords([title, author, pair], new Set(), 1)).toEqual([
       "Not looked at yet: 2 cases. They are imported as in the file.",
-      "1 row cannot be imported and is left out.",
+      "1 row cannot be imported. You can still import the rest.",
     ]);
     expect(restWords([author], new Set([author.id]), 0)).toEqual([]);
   });

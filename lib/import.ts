@@ -112,7 +112,7 @@ export function summary({ blocks, copies: all }: Pick<ImportPreview, "blocks" | 
     repeated &&
       `${count(repeated, "row repeats", "rows repeat")} a book of this file. ${repeated === 1 ? "Its" : "Their"} copies are added up.`,
     problems && `${count(problems, "row", "rows")} cannot be imported.`,
-    skipped && `${count(skipped, "row", "rows")} left out, as you chose.`,
+    skipped && `${count(skipped, "row", "rows")} not imported, as you chose.`,
   ].filter((line) => typeof line === "string");
 }
 
@@ -123,7 +123,7 @@ export const blockLine = (block: ImportBlock) =>
     block.in_catalog && `${block.in_catalog.toLocaleString("en")} in the Catalog`,
     block.repeated && `${block.repeated.toLocaleString("en")} repeated`,
     block.problems && `${block.problems.toLocaleString("en")} cannot be imported`,
-    block.skipped && `${block.skipped.toLocaleString("en")} left out`,
+    block.skipped && `${block.skipped.toLocaleString("en")} not imported, as you chose`,
   ]
     .filter(Boolean)
     .join(", ");

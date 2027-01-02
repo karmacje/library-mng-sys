@@ -1,6 +1,6 @@
 "use client";
 
-import { type FormEvent, type KeyboardEvent, type ReactNode, useEffect, useId, useMemo, useRef, useState } from "react";
+import { Fragment, type FormEvent, type KeyboardEvent, type ReactNode, useEffect, useId, useMemo, useRef, useState } from "react";
 
 import { focusIfLost } from "@/components/genres/focus";
 import { singleTap } from "@/components/genres/single-tap";
@@ -46,65 +46,163 @@ import {
 const AT_A_TIME = 20;
 const STALE = "You took back a change here. Check again first.";
 
+/** What a button says, and what happens then. */
+type Choice = readonly [name: string, effect: string];
 type GroupWords = {
   name: string;
+  found: string;
   why: string;
-  /** What the buttons of one case say, and what it says afterwards, where the usual words would be unclear. */
-  suggest?: string;
-  fine?: string;
-  isFine?: string;
+  /** The button with the suggestion, and what the case says afterwards. */
+  suggest?: Choice;
   changed?: string;
+  /** Only in cases with several rows. */
+  together?: Choice;
+  /** "There is no mistake", for one case, afterwards, and for the whole group. */
+  fine: Choice;
+  isFine: string;
+  allFine: (cases: string) => string;
+  /** What to type, where that is not clear. Null: the rows have no buttons of their own. */
+  edit?: string | null;
+  /** When no button is pressed. */
+  nothing: string;
 };
+
+const KEEP = {
+  fine: ["Keep as it is", "There is no mistake. Nothing changes: the row is imported as in the file, and is ticked off here."],
+  isFine: "Kept as it is.",
+  allFine: (cases) => `Keep all ${cases} as they are`,
+  nothing: "The rows are imported as they are in the file.",
+} satisfies Partial<GroupWords>;
+const NOT_IMPORTED = "These rows are not imported, and their books are missing in the Catalog. All other rows are imported.";
+const LEAVE_OUT: Choice = [
+  "Do not import",
+  "Skips this row: no book and no copies come from it. It stays in your Excel file.",
+];
+const KEEP_FIRST = "Import only the first row";
+
 const WORDS: Record<Kind, GroupWords> = {
-  title: { name: "No title", why: "A book needs a title. Without one, these rows are left out." },
+  title: {
+    ...KEEP,
+    name: "No title",
+    found: "Rows with an empty title.",
+    why: "A book cannot be saved without a title.",
+    edit: "Type the title. Then the row is imported.",
+    nothing: NOT_IMPORTED,
+  },
   text: {
+    ...KEEP,
     name: "Not a text",
-    why: "A date, an Excel error or a very long text. These rows are left out until you correct them.",
+    found: "A date, an Excel error such as #N/A, or a very long text, where a title, an author or a publisher should be.",
+    why: "Excel can turn a title such as “July 4” into a date. Then the real title is no longer in the file.",
+    suggest: ["Use suggestion", "Writes the date in words again. Check that this is the real title."],
+    edit: "Type the right text. Then the row is imported.",
+    nothing: NOT_IMPORTED,
   },
   copies: {
+    ...KEEP,
     name: "Copies not clear",
-    why: "These rows are left out until the number of copies is right.",
+    found: "The number of copies is not a whole number, for example “Vol. 2”.",
+    why: "The app would have to guess how many copies you have, and your total would be wrong.",
+    suggest: [
+      "Use suggestion",
+      "Takes “Vol. 2” as the volume: it moves to the end of the title, and the row counts as 1 copy.",
+    ],
+    edit: "Type the number of copies. Then the row is imported.",
+    nothing: NOT_IMPORTED,
   },
   pasted: {
     name: "Pasted twice",
-    why: "These rows repeat earlier ones, in the same order. If they stay, their copies are added up.",
-    suggest: "Leave all out",
-    fine: "Keep them",
-    isFine: "They stay. Their copies are added up.",
-    changed: "They are all left out.",
+    found: "Three or more rows that repeat earlier rows, in the same order.",
+    why: "Probably a part of the sheet was pasted a second time. Then those copies are counted twice.",
+    suggest: [
+      "Do not import the repeats",
+      "Only the earlier rows are imported. No book is lost, and its copies are counted once.",
+    ],
+    changed: "The repeats are not imported.",
+    fine: [
+      "Import them too",
+      "For when you really have these copies. Each book is still saved once, with the copies of both rows added up.",
+    ],
+    isFine: "They are imported too. Their copies are added up.",
+    allFine: (cases) => `Import all ${cases} too`,
+    edit: null,
+    nothing: "The same as “Import them too”.",
   },
   series: {
+    ...KEEP,
     name: "Mixed-up series",
-    why: "One series with several authors. Maybe only the titles were sorted in Excel, and not the authors.",
-    fine: "The authors are right",
-    isFine: "The authors are right.",
+    found:
+      "One series with several authors, such as “Copper Kite 1” to “Copper Kite 9”. Below it, single books by the same authors.",
+    why: "Probably only the titles were sorted in Excel. Then the authors stand beside the wrong books, and the app cannot know which author is right.",
+    together: [
+      "Use for all rows",
+      "Every row of the series gets the author and the publisher that you choose. Titles and copies stay.",
+    ],
     changed: "Used for the whole series.",
+    fine: ["The authors are right", "Nothing changes: the rows are imported as in the file, and are ticked off here."],
+    isFine: "The authors are right.",
+    allFine: (cases) => `The authors are right in all ${cases}`,
+    nothing: "The books are imported with the authors in the file, also where those are wrong.",
   },
   alike: {
     name: "Nearly the same book",
-    why: "The title is the same, the author or the publisher not quite. Like this they become different books.",
-    suggest: "Make one book",
-    fine: "Keep apart",
-    isFine: "They stay different books.",
+    found: "The same title, but the author or the publisher is missing in one row, or is written in another way.",
+    why: "Rows are one book only when title, author and publisher are the same. So one typing mistake gives you two books, with the copies split between them.",
+    suggest: [
+      "Make one book",
+      "All rows get the most complete author and publisher of these rows. They become one book, with the copies added up.",
+    ],
     changed: "They become one book.",
+    fine: ["Keep apart", "For when they really are different books. Nothing changes: each one is saved as its own book."],
+    isFine: "They stay different books.",
+    allFine: (cases) => `Keep all ${cases} apart`,
+    edit: "Changes only this row. To make one book yourself, type the same author and publisher in the rows.",
+    nothing: "The same as “Keep apart”.",
   },
   repeated: {
     name: "Repeated books",
-    why: "The same book in several rows. It becomes one book, and the copies are added up.",
-    fine: "Add them up",
+    found: "The same title, author and publisher in several rows.",
+    why: "This can be right: two rows for two copies. Or one copy was written down twice, and then your total is too high.",
+    fine: ["Add them up", "One book with the copies of all rows together. No copy is lost."],
     isFine: "The copies are added up.",
+    allFine: (cases) => `Add up all ${cases}`,
+    together: [KEEP_FIRST, "One book with the copies of its first row. The copies in the other rows are not counted."],
     changed: "Only the first row is imported.",
+    nothing: "The same as “Add them up”.",
   },
   marks: {
+    ...KEEP,
     name: "Strange signs",
-    why: "A sign such as * is probably a typing mistake. A title without letters, such as 1984, can be right.",
+    found: "A sign such as * or _, damaged letters, or a title without any letter.",
+    why: "It is probably a typing mistake. It would show in the Catalog, and a later scan of the same book would not find it.",
+    suggest: ["Use suggestion", "Takes out the sign or repairs the letters: “Paper* Lantern” becomes “Paper Lantern”."],
+    fine: ["Keep as it is", "For a title that is right, such as “1984”. Nothing changes, and the row is ticked off here."],
   },
   capitals: {
+    ...KEEP,
     name: "Capital letters",
-    why: "All in capitals, or none at all. First look for short forms such as NASA: the suggestion makes them Nasa.",
+    found: "A title or an author all in capitals, or a title without any capital.",
+    why: "This is only about how the book looks in the Catalog. Searching and counting work the same.",
+    suggest: [
+      "Use suggestion",
+      "“PAPER LANTERN” becomes “Paper Lantern”. Look for short forms first: “NASA” becomes “Nasa”. Use Edit for those.",
+    ],
   },
-  many: { name: "Many copies", why: "20 copies or more in one row. Is the number right?" },
-  author: { name: "No author", why: "You can import them like this, or type the author if you know it." },
+  many: {
+    ...KEEP,
+    name: "Many copies",
+    found: "20 copies or more in one row.",
+    why: "It can be right, or a typing mistake such as 22 for 2. It changes your total number of copies.",
+    edit: "Type the right number of copies.",
+  },
+  author: {
+    ...KEEP,
+    name: "No author",
+    found: "Rows without an author.",
+    why: "The book can be imported. But two different books with the same title and no author can become one book.",
+    edit: "Type the author, if you know it.",
+    nothing: "The books are imported without an author. You can add it later in the Catalog.",
+  },
 };
 
 type Props = {
@@ -132,7 +230,9 @@ export function CheckFirst({ cases, ...shared }: Props) {
         Check these first
       </h3>
       <p className="text-sm text-muted">
-        Open a line to see the rows. You can leave any of them for later: nothing here stops the import.
+        Open a line to see what was found, why it matters and what each button does. Your Excel file is never changed,
+        every button has an Undo, and no book is saved before you press Import. You can also leave all of this: nothing
+        here stops the import.
       </p>
       {KINDS.map((kind) => {
         const own = groups.get(kind)!;
@@ -147,7 +247,7 @@ function Group({ kind, cases, ...shared }: Shared & { kind: Kind; cases: Case[] 
   const [open, setOpen] = useState(false);
   /** The last press of a button for the whole group, as long as nothing else was done since. */
   const [press, setPress] = useState<{ before: Work; after: Work; words: string } | null>(null);
-  const { name, why } = WORDS[kind];
+  const { name, allFine } = WORDS[kind];
   const left = cases.filter(({ id }) => !seen.done.has(id));
   const suggested = left.filter((one) => hasSuggestion(one, seen.typed));
   const justDone = press?.after === work ? press : null;
@@ -174,7 +274,7 @@ function Group({ kind, cases, ...shared }: Shared & { kind: Kind; cases: Case[] 
       </summary>
       {open && (
         <div className="grid gap-3 pb-3">
-          <p className="text-sm">{why}</p>
+          <Explain kind={kind} cases={cases} />
           {justDone && <Done>{justDone.words}</Done>}
           <Actions locked={locked} onUndo={justDone ? () => onChange(justDone.before) : undefined} undoWords="Undo all">
             {suggested.length > 1 && (
@@ -186,8 +286,8 @@ function Group({ kind, cases, ...shared }: Shared & { kind: Kind; cases: Case[] 
               </Press>
             )}
             {left.length > 1 && !REFUSED.includes(kind) && (
-              <Press locked={locked} onPress={() => all(callFine(work, left), "All are fine.")}>
-                All fine
+              <Press locked={locked} onPress={() => all(callFine(work, left), "Done. You can still change single ones.")}>
+                {allFine(left.length.toLocaleString("en"))}
               </Press>
             )}
           </Actions>
@@ -195,6 +295,42 @@ function Group({ kind, cases, ...shared }: Shared & { kind: Kind; cases: Case[] 
         </div>
       )}
     </details>
+  );
+}
+
+/** Cause and effect: what was found, why it matters, and what each button does. */
+function Explain({ kind, cases }: { kind: Kind; cases: Case[] }) {
+  const { found, why, suggest: offer, together, fine, edit, nothing } = WORDS[kind];
+  const buttons = [
+    cases.some(({ rows }) => rows.some(({ fix }) => fix)) && offer,
+    cases.filter(({ rows }) => rows.some(({ fix }) => fix)).length > 1 &&
+      (["Use all suggestions", `The same as “${offer?.[0]}” in every case that has a suggestion.`] as const),
+    !REFUSED.includes(kind) && fine,
+    cases.some(({ rows }) => rows.length > 1) && together,
+    edit !== null && (["Edit", edit ?? "Type the right words or numbers yourself. Only this row changes."] as const),
+    edit !== null && LEAVE_OUT,
+    ["If you skip this", nothing] as const,
+  ].filter((one) => !!one);
+  return (
+    <div className="grid gap-3 rounded-xl bg-tint p-3 text-sm wrap-anywhere">
+      <p>
+        <span className="font-medium">What was found:</span> {found}
+      </p>
+      <p>
+        <span className="font-medium">Why it matters:</span> {why}
+      </p>
+      <div>
+        <p className="font-medium">What each button does:</p>
+        <dl className="mt-1 grid gap-x-3 sm:grid-cols-[auto_minmax(0,1fr)] sm:gap-y-1">
+          {buttons.map(([name, effect]) => (
+            <Fragment key={name}>
+              <dt className="mt-1 font-medium text-green-dark sm:mt-0">{name}</dt>
+              <dd>{effect}</dd>
+            </Fragment>
+          ))}
+        </dl>
+      </div>
+    </div>
   );
 }
 
@@ -243,7 +379,7 @@ function CaseCard({ one, ...shared }: Shared & { one: Case }) {
   const set = (changes: Fixes) => onChange(change(work, one, null, changes));
   const fine = !REFUSED.includes(kind) && (
     <Press locked={locked} onPress={() => onChange(callFine(work, [one]))}>
-      {words.fine ?? "It is fine"}
+      {words.fine[0]}
     </Press>
   );
   const single = rows.length === 1;
@@ -251,13 +387,13 @@ function CaseCard({ one, ...shared }: Shared & { one: Case }) {
   const kept = single ? new Set<string>() : seen.typed;
   const suggestion = (single ? offerFor(rows[0], seen) : hasSuggestion(one, kept)) && (
     <Press locked={locked} variant="primary" onPress={() => onChange(suggest(work, [one], kept))}>
-      {words.suggest ?? "Use suggestion"}
+      {words.suggest?.[0]}
     </Press>
   );
   const typedToo =
     kind === "alike" &&
     rows.some((row) => fieldsOf({ [rowKey(row)]: row.fix ?? {} }).some((field) => seen.typed.has(field)));
-  const isFine = said === "fine" && (words.isFine ?? "It is fine.");
+  const isFine = said === "fine" && words.isFine;
 
   if (single) {
     return (
@@ -289,7 +425,7 @@ function CaseCard({ one, ...shared }: Shared & { one: Case }) {
         {fine}
         {kind === "repeated" && (
           <Press locked={locked} onPress={() => set(leaveOut(rows.slice(1)))}>
-            Keep the first
+            {KEEP_FIRST}
           </Press>
         )}
       </Actions>
@@ -324,7 +460,7 @@ type RowProps = Shared & {
   heading?: string;
   /** Only shown: this row has no buttons of its own. */
   fixed?: boolean;
-  /** Buttons before **Edit** and **Leave out**. */
+  /** Buttons before **Edit** and **Do not import**. */
   children?: ReactNode;
 };
 
@@ -358,7 +494,7 @@ function RowCard(props: RowProps) {
   const settled = !!isFine || !!fix?.skip || own;
   const changes =
     fix && (REFUSED.includes(one.kind) ? fileWords({ ...row, fix, text: one.text }, fix) : was(row, fix));
-  const done = isFine || (fix?.skip ? one.kind !== "pasted" && "Left out." : changes && `Changed. ${changes}`);
+  const done = isFine || (fix?.skip ? one.kind !== "pasted" && "Not imported." : changes && `Changed. ${changes}`);
   const offer = !settled && !decision(one, work) && offerFor(row, seen, which !== null);
   const old = before(row, one, which, work);
 
@@ -403,7 +539,7 @@ function RowCard(props: RowProps) {
             {children}
             {edit}
             <Press locked={locked} variant="plain" onPress={() => set(leaveOut([row]))}>
-              Leave out
+              {LEAVE_OUT[0]}
             </Press>
           </Actions>
         )}

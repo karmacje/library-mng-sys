@@ -49,7 +49,7 @@ export function YourChanges({ rows, ...shared }: Props) {
       </summary>
       {open && (
         <div className="grid gap-3 pb-3">
-          <p className="text-sm">What you changed or left out. With Undo a row is again as in the file.</p>
+          <p className="text-sm">The rows that you changed or do not import. With Undo a row is again as in the file.</p>
           {rows.length > MANY && (
             <Field label="Search your changes">
               {(props) => (
@@ -78,7 +78,7 @@ function Changed({ row, seen, blocks, work, locked, onChange }: Omit<Props, "row
   const now = withFix(row, fix);
   const old = fileWords(row, fix);
   // Author and publisher of a whole series are also set where they were right already.
-  const said = undone ? "As in the file again." : fix.skip ? "Left out." : old ? `Changed. ${old}` : "Right in the file.";
+  const said = undone ? "As in the file again." : fix.skip ? "Not imported." : old ? `Changed. ${old}` : "Right in the file.";
   return (
     <div role="group" aria-labelledby={`changed-${key}`} tabIndex={-1} className={CARD}>
       <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
