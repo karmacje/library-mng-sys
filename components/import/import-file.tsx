@@ -45,7 +45,8 @@ type Failure = { error: ApiError; again: () => Promise<void> };
 export function ImportFile({ file, id, onChoose, onClose }: Props) {
   const { genres, reload: reloadGenres } = useTaxonomy();
   const { showError, showInfo } = useMessages();
-  const ownerKey = useOwnerKey()!;
+  // Of the one who chose the file: never changes, also when another tab signs out.
+  const [ownerKey] = useState(useOwnerKey()!);
   const top = useRef<HTMLParagraphElement>(null);
   const list = useRef<HTMLDivElement>(null);
   const source = useRef<{ data: Blob; hash: string | null }>(null);
@@ -63,6 +64,8 @@ export function ImportFile({ file, id, onChoose, onClose }: Props) {
   const [failed, setFailed] = useState<Failure | null>(null);
   /** The books may be in the Catalog already, in the genres that were sent. */
   const [unclear, setUnclear] = useState(false);
+  /** The same for a second try, which was prepared before the first one failed. */
+  const maybeSaved = useRef(false);
 
   /** Asks what an import with these fixes would do, and shows it. */
   const check = useCallback(async ({ fixes, fine }: Work, signal: AbortSignal) => {
@@ -144,6 +147,7 @@ export function ImportFile({ file, id, onChoose, onClose }: Props) {
       if (open) window.dispatchEvent(new Event(BOOKS_SAVED));
       if (closed.aborted) return showError(reason, () => send(body, sent, open));
       setUnclear(open);
+      maybeSaved.current = open;
       const error = toApiError(reason);
       if (error.code !== "not_found") throw error;
       await reloadGenres();
@@ -175,7 +179,9 @@ export function ImportFile({ file, id, onChoose, onClose }: Props) {
     setTried(true);
     const missing = chosen.indexOf(null);
     if (missing >= 0) return list.current!.querySelectorAll("select")[missing].focus();
-    return press("import", () => send(withFixes(source.current!.data, work.fixes), chosen as string[], unclear));
+    return press("import", () =>
+      send(withFixes(source.current!.data, work.fixes), chosen as string[], maybeSaved.current),
+    );
   }
 
   async function checkAgain() {
@@ -197,11 +203,7 @@ export function ImportFile({ file, id, onChoose, onClose }: Props) {
         {file.name}
       </p>
       {notRead ? (
-        <ErrorNotice
-          key={notRead.code}
-          error={notRead}
-          onAction={() => read(closing.current!.signal)}
-        />
+        <ErrorNotice key={notRead.code} error={notRead} onAction={() => read(closing.current!.signal)} />
       ) : (
         <div role="status" className="grid gap-1">
           {preview ? (
@@ -263,13 +265,18 @@ export function ImportFile({ file, id, onChoose, onClose }: Props) {
           {changed > 0 ? (
             <>
               <p className="text-sm">{`You have changed ${count(changed, "row")}. Check again to see the result.`}</p>
-              <Button busy={!!running} onClick={(event) => singleTap(event, () => isUnfinished() || press("check", checkAgain))}>
+              <Button
+                busy={!!running}
+                onClick={(event) => singleTap(event, () => isUnfinished() || press("check", checkAgain))}
+              >
                 {running ? "Checking…" : "Check again"}
               </Button>
             </>
           ) : fresh > 0 ? (
             <>
-              {!unclear && <p className="text-sm empty:hidden">{restWords(cases, seen.done, sum("problems")).join(" ")}</p>}
+              {!unclear && (
+                <p className="text-sm empty:hidden">{restWords(cases, seen.done, sum("problems")).join(" ")}</p>
+              )}
               <Button busy={!!running} onClick={(event) => singleTap(event, start)}>
                 {running === "import" ? "Importing…" : running ? "Checking…" : `Import ${count(fresh, "book")}`}
               </Button>

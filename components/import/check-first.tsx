@@ -71,7 +71,7 @@ const WORDS: Record<Kind, GroupWords> = {
   },
   series: {
     name: "Mixed-up series",
-    why: "The books of one series have several authors. Maybe only the titles were sorted in Excel, and not the authors.",
+    why: "One series with several authors. Maybe only the titles were sorted in Excel, and not the authors.",
     fine: "The authors are right",
     isFine: "The authors are right.",
     changed: "Used for the whole series.",
@@ -273,7 +273,7 @@ function CaseCard({ one, ...shared }: Shared & { one: Case }) {
             {...shared}
             className="grid min-w-0 gap-2 border-t border-line pt-3"
             fixed={kind === "pasted" || said === "fine"}
-            heading={kind === "pasted" ? undefined : rows[0].title}
+            heading={kind === "alike" || kind === "repeated" ? rows[0].title : undefined}
           />
         )}
       </Some>
@@ -478,11 +478,12 @@ function EditForm({ kind, old, now, locked, onDone, onCancel }: EditProps) {
     else onDone(fix);
   }
 
+  const typing = LABELS.some(([field]) => typed[field] !== start[field]);
   return (
     <form
       ref={form}
       noValidate
-      data-unfinished={LABELS.some(([field]) => typed[field] !== start[field]) ? "Press Done or Cancel first." : undefined}
+      data-unfinished={typing ? "Press Done or Cancel first." : undefined}
       onSubmit={submit}
       onKeyDown={onEscape(onCancel)}
       className="grid gap-3"
@@ -530,6 +531,8 @@ const onEscape = (cancel: () => void) => (event: KeyboardEvent) => {
 
 type SeriesProps = { rows: IssueRow[]; locked: boolean; onUse: (changes: Fixes) => void };
 
+const MOST = 5;
+
 /** Author and publisher once for the whole series. */
 function SeriesForm({ rows, locked, onUse }: SeriesProps) {
   const [author, setAuthor] = useState("");
@@ -557,7 +560,7 @@ function SeriesForm({ rows, locked, onUse }: SeriesProps) {
       <div role="group" aria-label="Authors in the file" className="grid gap-1">
         <p className="text-sm">In the file. Press one to use it:</p>
         <div className="flex flex-wrap gap-2">
-          {found.slice(0, 8).map((one) => (
+          {found.slice(0, MOST).map((one) => (
             <Button
               key={one.author}
               variant="secondary"
@@ -571,7 +574,7 @@ function SeriesForm({ rows, locked, onUse }: SeriesProps) {
             </Button>
           ))}
         </div>
-        {found.length > 8 && <p className="text-sm">{`And ${found.length - 8} more.`}</p>}
+        {found.length > MOST && <p className="text-sm">{`And ${found.length - MOST} more.`}</p>}
       </div>
       <div className="grid gap-3 sm:grid-cols-2">
         <Field label="Author of the whole series" error={problem}>

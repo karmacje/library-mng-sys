@@ -191,11 +191,16 @@ test("interrupted", async ({ page, request }) => {
   await expect(dialog(page)).not.toContainText("Nothing is saved yet.");
   // The Catalog behind the dialog has them.
   await expect(page.getByText("You have 8 books", { exact: true })).toBeVisible();
+  // A refusal says nothing about the first try.
+  await failApi(page, "**/api/import?*", "unauthenticated", { times: 2 });
   await dialog(page).getByRole("button", { name: "Try again" }).click();
+  await expect(alerts(page)).toContainText("You are signed out.");
+  await expect(dialog(page).getByLabel("Genre")).toBeDisabled();
+  await importButton(page).click();
   await expect(page.getByText("2 books imported, with 4 copies.")).toBeVisible();
   await expect(dialog(page)).toBeHidden();
-  expect(sent).toHaveLength(3);
-  expect(sent[2]).toBe(sent[1]);
+  expect(sent).toHaveLength(5);
+  expect(new Set(sent.slice(1)).size).toBe(1);
 
   // A reload while the books are saved, before the answer is here.
   let saved!: () => void;
