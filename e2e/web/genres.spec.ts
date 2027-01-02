@@ -1,4 +1,4 @@
-import type { APIRequestContext, Page } from "@playwright/test";
+import type { APIRequestContext, Locator, Page, Route } from "@playwright/test";
 
 import { newBatch, newRow } from "../../lib/batch";
 import {
@@ -29,7 +29,7 @@ const NON_FICTION_SUBS = [
   "Education, Science, Arts & Literature",
 ];
 const USED = "This name is already used.";
-const ELSEWHERE = "was changed in another tab or on another device. The list has been loaded again.";
+const ELSEWHERE = "has already been changed or deleted, maybe in another tab. The list has been loaded again.";
 
 type Genre = { id: string; name: string; subgenres: { id: string; name: string }[] };
 
@@ -437,6 +437,14 @@ test("only one change runs at a time, also after leaving the screen", async ({ p
   expect(sent).toHaveLength(1);
 });
 
+/** The second click of a double tap, on whatever is under it by then. */
+async function secondTap(page: Page, target: Locator) {
+  const box = (await target.boundingBox())!;
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  await page.mouse.down({ clickCount: 2 });
+  await page.mouse.up({ clickCount: 2 });
+}
+
 test.describe("touch", () => {
   test.use({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
 
@@ -455,12 +463,14 @@ test.describe("touch", () => {
     await expect(subNames(page, "Non-Fiction").first()).toHaveText(second);
     expect(sent).toHaveLength(1);
 
-    // The second tap can close the dialog again, depending on where it lands. It must not delete.
+    // Whatever the second tap lands on, the dialog stays and nothing is deleted.
     await button(page, "Delete Graphics").dblclick();
+    await expect(dialog(page)).toBeVisible();
+    await secondTap(page, button(page, "Cancel"));
+    await secondTap(page, button(page, "Close"));
+    await expect(dialog(page)).toBeVisible();
     await expect(button(page, "Delete Graphics")).toHaveCount(1);
     expect(sent).toHaveLength(1);
-    if (await dialog(page).isVisible()) await page.keyboard.press("Escape");
-    await button(page, "Delete Graphics").click();
     await confirm(page).dblclick();
     await expect(dialog(page)).toHaveCount(0);
     expect(sent).toHaveLength(2);
@@ -472,6 +482,45 @@ test.describe("touch", () => {
     await expect(genreNames(page)).toHaveCount(4);
     expect(sent).toHaveLength(3);
     await expect(alerts(page)).toHaveCount(0);
+  });
+
+  test("two real taps on Delete leave the dialog open", async ({ page }) => {
+    await open(page);
+    await button(page, "Move Non-Fiction down").tap();
+    await expect(genreNames(page).first()).toHaveText("Fiction");
+    await expect(button(page, "Move Manga up")).not.toHaveAttribute("aria-disabled");
+    await button(page, "Delete Graphics").scrollIntoViewIfNeeded();
+    const box = (await button(page, "Delete Graphics").boundingBox())!;
+    const [x, y] = [box.x + box.width / 2, box.y + box.height / 2];
+    await page.touchscreen.tap(x, y);
+    await expect(dialog(page)).toBeVisible();
+    await page.touchscreen.tap(x, y);
+    await expect(dialog(page)).toBeVisible();
+    await button(page, "Cancel").tap();
+    await expect(dialog(page)).toHaveCount(0);
+  });
+
+  test("a form that gets an error keeps its buttons above the menu", async ({ page }) => {
+    await open(page);
+    await button(page, "Add genre").click();
+    await field(page, "Name of the new genre").fill("Poetry");
+    await field(page, "Its first sub-genre").fill("Haiku");
+    // Add sits just above the menu when it is tapped.
+    const menuTop = (await page.getByRole("navigation").boundingBox())!.y;
+    await button(page, "Add").evaluate((element, top) => {
+      window.scrollBy(0, element.getBoundingClientRect().bottom - top + 4);
+    }, menuTop);
+    await failApi(page, TAXONOMY, "database_unavailable", { times: 1 });
+    await button(page, "Add").tap();
+    await expect(alerts(page)).toBeVisible();
+    for (const name of ["Try again", "Add", "Cancel"]) {
+      await expect
+        .poll(async () => {
+          const box = (await button(page, name).boundingBox())!;
+          return box.y + box.height;
+        })
+        .toBeLessThanOrEqual(menuTop);
+    }
   });
 });
 
@@ -552,6 +601,200 @@ test("a lost reply to an add ends well", async ({ page, request }) => {
   await expect(field(page, "Name of the new sub-genre")).toHaveCount(0);
   await expect(page.getByText(USED)).toHaveCount(0);
   expect((await list(request))[3].subgenres).toHaveLength(2);
+});
+
+/** The list cannot be loaded until the returned function is called. Changes still work. */
+async function noList(page: Page) {
+  allowConsole(page, /ERR_FAILED|ERR_CONNECTION/);
+  const handler = (route: Route) => (route.request().method() === "GET" ? route.abort("failed") : route.fallback());
+  await page.route(TAXONOMY, handler);
+  return () => page.unroute(TAXONOMY, handler);
+}
+
+test("a lost reply to a delete ends well", async ({ page, request }) => {
+  await saveBook(request, "Akira", MANGA);
+  await open(page);
+  allowConsole(page, /status of (404|409)/);
+
+  await button(page, "Delete Graphics").click();
+  await loseReply(page);
+  await confirm(page).click();
+  await button(page, "Try again").click();
+  await expect(dialog(page)).toHaveCount(0);
+  await expect(button(page, "Delete Graphics")).toHaveCount(0);
+  await expect(page.getByText(ELSEWHERE)).toHaveCount(0);
+  await expect(page.getByRole("status").filter({ hasText: "“Graphics” was deleted." })).toHaveCount(1);
+
+  // With books to move, two lost replies, and then a list that does not come at first.
+  await button(page, "Delete Manga").click();
+  await confirm(page).click();
+  await select(page).selectOption({ label: "Genre Fiction" });
+  await loseReply(page);
+  await button(page, "Move books and delete").click();
+  await expect(dialog(page).getByRole("alert")).toBeVisible();
+  await loseReply(page);
+  await button(page, "Move books and delete").click();
+  await expect(dialog(page).getByRole("alert")).toBeVisible();
+  const again = await noList(page);
+  await button(page, "Move books and delete").click();
+  await expect(dialog(page).getByRole("alert")).toBeVisible();
+  await again();
+  await button(page, "Move books and delete").click();
+  await expect(dialog(page)).toHaveCount(0);
+  await expect(button(page, "Delete Manga")).toHaveCount(0);
+  await expect(page.getByText(ELSEWHERE)).toHaveCount(0);
+  expect(await books(request)).toMatchObject([{ subgenre: "Genre Fiction" }]);
+});
+
+test("a lost add whose list cannot be loaded, and a lost rename, end well", async ({ page, request }) => {
+  await open(page);
+  allowConsole(page, /status of 422/);
+
+  await button(page, "Add genre").click();
+  await field(page, "Name of the new genre").fill("Poetry");
+  await field(page, "Its first sub-genre").fill("Haiku");
+  await loseReply(page);
+  await button(page, "Add").click();
+  await expect(alerts(page)).toBeVisible();
+  await loseReply(page); // The refusal is lost too.
+  await button(page, "Add").click();
+  await expect(alerts(page)).toBeVisible();
+  const again = await noList(page);
+  await button(page, "Add").click();
+  await expect(alerts(page)).toBeVisible();
+  await again();
+  await button(page, "Add").click();
+  await expect(genreNames(page)).toHaveText([...START, "Poetry"]);
+  await expect(field(page, "Name of the new genre")).toHaveCount(0);
+  await expect(page.getByText(USED)).toHaveCount(0);
+  await expect(alerts(page)).toHaveCount(0);
+
+  await button(page, "Rename Poetry").click();
+  await field(page, "New name of the genre").fill("Verse");
+  await loseReply(page);
+  await button(page, "Save").click();
+  await expect(alerts(page)).toBeVisible();
+  await button(page, "Try again").click();
+  await expect(genreNames(page)).toHaveText([...START, "Verse"]);
+  await expect(field(page, "New name of the genre")).toHaveCount(0);
+  expect((await list(request)).map((genre) => genre.name)).toEqual([...START, "Verse"]);
+});
+
+test("a change after a lost reply does not hide what the lost one did", async ({ page, request }) => {
+  await open(page);
+  allowConsole(page, /status of (404|409|422)/);
+
+  // The name on the screen is the old one, so typing it again is a real change.
+  await button(page, "Rename Fiction").click();
+  await field(page, "New name of the genre").fill("Stories");
+  await loseReply(page);
+  await button(page, "Save").click();
+  await expect(alerts(page)).toBeVisible();
+  await field(page, "New name of the genre").fill("Fiction");
+  await button(page, "Save").click();
+  await expect(field(page, "New name of the genre")).toHaveCount(0);
+  expect((await list(request)).map((genre) => genre.name)).toEqual(START);
+
+  // Another change shows the added genre. Its own form still ends well.
+  await button(page, "Add genre").click();
+  await field(page, "Name of the new genre").fill("Poetry");
+  await field(page, "Its first sub-genre").fill("Haiku");
+  await loseReply(page);
+  await button(page, "Add").click();
+  await expect(alerts(page)).toBeVisible();
+  await button(page, "Move Manga up").click();
+  await expect(genreNames(page)).toHaveText([...START, "Poetry"]);
+  await button(page, "Add").click();
+  await expect(field(page, "Name of the new genre")).toHaveCount(0);
+  await expect(page.getByText(USED)).toHaveCount(0);
+
+  // The books went to the first target, so this is not reported as done.
+  await saveBook(request, "Akira", MANGA);
+  await button(page, "Delete Manga").click();
+  await confirm(page).click();
+  await select(page).selectOption({ label: "Genre Fiction" });
+  await loseReply(page);
+  await button(page, "Move books and delete").click();
+  await expect(dialog(page).locator("[role='alert']")).toBeVisible();
+  await select(page).selectOption({ label: "Graphics" });
+  await button(page, "Move books and delete").click();
+  await expect(dialog(page)).toHaveCount(0);
+  await expect(page.getByText(`“Manga” ${ELSEWHERE}`)).toBeVisible();
+  expect(await books(request)).toMatchObject([{ subgenre: "Genre Fiction" }]);
+});
+
+test("a name used in another tab is refused beside the field, and shown", async ({ page, request }) => {
+  await open(page);
+  allowConsole(page, /status of 422/);
+  /** Enter in the field: refused, the text stays, and no message at the top. */
+  async function refused(label: string, name: string) {
+    await field(page, label).fill(name);
+    await field(page, label).press("Enter");
+    await expect(field(page, label)).toHaveAccessibleDescription(USED);
+    await expect(field(page, label)).toHaveValue(name);
+    await expect(alerts(page)).toHaveText([USED]);
+  }
+
+  await post(request, { action: "add_genre", name: "Poetry", subgenre_name: "Haiku" });
+  await button(page, "Add genre").click();
+  await field(page, "Its first sub-genre").fill("Odes");
+  await refused("Name of the new genre", "poetry");
+  await expect(genreNames(page)).toHaveText([...START, "Poetry"]);
+  await field(page, "Name of the new genre").press("Escape");
+
+  await post(request, { action: "add_subgenre", genre_id: FICTION, name: "Westerns" });
+  await button(page, "Add sub-genre to Fiction").click();
+  await refused("Name of the new sub-genre", "Westerns");
+  await expect(subNames(page, "Fiction").last()).toHaveText("Westerns");
+  await field(page, "Name of the new sub-genre").press("Escape");
+
+  await post(request, { action: "add_genre", name: "Drama", subgenre_name: "Plays" });
+  await button(page, "Rename Fiction").click();
+  await refused("New name of the genre", "Drama");
+  await expect(genreNames(page).last()).toHaveText("Drama");
+  await field(page, "New name of the genre").press("Escape");
+  await expect(genreNames(page)).toHaveText([...START, "Poetry", "Drama"]);
+
+  await post(request, { action: "add_subgenre", genre_id: FICTION, name: "Fables" });
+  await button(page, "Rename Manga").click();
+  await refused("New name of the sub-genre", "Fables");
+  await expect(subNames(page, "Fiction").last()).toHaveText("Fables");
+});
+
+test("a refusal that comes after leaving the screen names what was not saved", async ({ page }) => {
+  await open(page);
+  allowConsole(page, /status of 422/);
+  const release = await hold(page);
+  await button(page, "Rename Graphics").click();
+  await field(page, "New name of the sub-genre").fill("Genre Fiction");
+  await field(page, "New name of the sub-genre").press("Enter");
+  await menu(page, "Scan");
+  await expect(page).toHaveURL(/\/scan$/);
+  release();
+  await expect(alerts(page)).toContainText(`“Genre Fiction” was not saved. ${USED}`);
+});
+
+test("a name needs something to see, in any script", async ({ page }) => {
+  await open(page);
+  const sent = changes(page);
+  await button(page, "Rename Fiction").click();
+  const name = field(page, "New name of the genre");
+  for (const invisible of ["\u200b", " \u200b\u200d\u2060 ", "\u00ad"]) {
+    await name.fill(invisible);
+    await name.press("Enter");
+    await expect(name).toHaveAccessibleDescription("Type a name.");
+  }
+  expect(sent).toHaveLength(0);
+  await name.press("Escape");
+
+  let now = "Fiction";
+  for (const wanted of ["📚", "?!", "2027", "Проза", "小説", "روايات", "👨‍👩‍👧", "+"]) {
+    await button(page, `Rename ${now}`).click();
+    await name.fill(wanted);
+    await name.press("Enter");
+    await expect(genreNames(page).nth(1)).toHaveText(wanted);
+    now = wanted;
+  }
 });
 
 test("a change in another tab is said, and the list is loaded again", async ({ page, request }) => {
