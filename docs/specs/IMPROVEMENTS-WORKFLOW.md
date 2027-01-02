@@ -163,6 +163,30 @@ Step 2, build. These points are fixed, the rest follows from the file:
 | AI | None. 9,900 titles would use up the free quota. Cleaning is limited to rules that cannot damage a title, and is agreed with the owner first |
 | Photos | None. Imported Books show the placeholder |
 
+Decided after reading the file, with the owner:
+
+| Point | Decision |
+|---|---|
+| Layout | A tab can hold several lists side by side. A list starts at its column **BOOK TITLE** and may have **AUTHOR**, **PUBLISHER** and **COPIES**. The cell above is its name, or the name of the tab if there is none. Other columns are ignored. So the preview has one line per list, not per tab |
+| Sub-genre | The one with the name of the list. What follows in brackets is ignored, and `'` counts as `’`. Without a match the owner chooses |
+| Same book in several lists | The first place in the file wins: tab by tab, and in a tab from left to right |
+| Copies | Blank or a dash is 1. "2", "2 copies" and "2 pcs" are 2. Anything else cannot be imported |
+| Cleaning | Spaces at the ends are cut and several become one. A dash alone is blank. Capitals, spelling and the order of names stay |
+| Cannot be imported | A row without a title, with a date as text, with text over 1,000 characters or with odd copies. Nothing is guessed |
+| Limits | 4 MB, 50 MB unpacked, 100,000 rows with the empty ones, 20,000 books |
+| Mistakes in the file itself | Corrected in a copy that the owner imports, not by code |
+
+API, both for the owner only, with the file itself as the body (`application/octet-stream`):
+
+| Request | Reply |
+|---|---|
+| `POST /api/import/preview` | `{"blocks": [{"tab", "heading", "subgenre_id", "rows", "new", "in_catalog", "repeated", "problems"}], "copies", "problems": [{"tab", "heading", "row", "reason"}]}`. `subgenre_id` is null without a match. `rows` is the sum of the four numbers after it. `copies` belong to the new Books. At most 200 problems are listed |
+| `POST /api/import?import_id=…&subgenre_id=…&subgenre_id=…` | `{"books", "copies", "in_catalog"}`. One `subgenre_id` per block, in the order of the preview. `import_id` is a UUID from the browser and the ID of the history row: the same one again changes nothing and gives the first reply |
+
+A refused file is `invalid_input` with the reason in words. A file with a document type is refused too: its entities can turn 10 KB into gigabytes of text, which the check of the unpacked size does not see.
+
+`list_books` is changed for the export, which now collects its columns in one join: one `book_json` per row was too slow for 10,000 Books.
+
 Checklist:
 
 - [ ] A workbook with several tabs gives the right genre, sub-genre and numbers in the preview (`test_import.py::test_preview`)
