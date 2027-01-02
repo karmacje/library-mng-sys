@@ -46,7 +46,7 @@ function ReviewTable() {
   const [unclear, setUnclear] = useState<ApiError | null>(null);
   const [asking, setAsking] = useState(false);
   /** In demo: **Re-sort** or **Retake**, until the user agrees to use one of the two tries. */
-  const [trying, setTrying] = useState<{ title: string; start: () => unknown } | null>(null);
+  const [trying, setTrying] = useState<{ title: string; start: () => unknown; since: number } | null>(null);
 
   const twins = duplicates(rows);
   const rowsNow = () => dispatch({ type: "review/look" }).current.rows;
@@ -151,8 +151,13 @@ function ReviewTable() {
         cover ??= await readCover(id, coverId, photo, onWait);
         say({ words: `Sorting row ${number}…` });
         const { title, author, publisher } = cover;
-        const result = title || author || publisher ? await sortBook({ id, title, author, publisher }, onWait) : null;
-        const { rows } = dispatch({ type: "review/retaken", row, coverId, cover, result }).current;
+        const sorting = title || author || publisher ? sortBook({ id, title, author, publisher }, onWait) : null;
+        const result = await sorting?.catch((error) => {
+          // The reading used up a try of its own, so it is kept. The genre can still be chosen by hand.
+          if (toApiError(error).code === "demo_limit_reached") return void showError(error);
+          throw error;
+        });
+        const { rows } = dispatch({ type: "review/retaken", row, coverId, cover, result: result ?? null }).current;
         if (rows.some((one) => one.coverId === coverId)) unused = row.coverId;
       } finally {
         spare.current.add(unused);
@@ -161,7 +166,7 @@ function ReviewTable() {
   }
 
   const agreed = (title: string, start: () => unknown) =>
-    mode === "demo" ? setTrying({ title, start }) : start();
+    mode === "demo" ? setTrying({ title, start, since: performance.now() }) : start();
 
   // ---- Save ----
 
@@ -354,9 +359,11 @@ function ReviewTable() {
         <p className="mb-5">This uses one of today&apos;s two tries.</p>
         <div className="flex flex-wrap gap-2">
           <Button
-            onClick={() => {
+            onClick={(event) => {
+              // The second half of a double tap on **Re-sort** may land here: nobody has read the question yet.
+              if (!trying || event.timeStamp - trying.since < 500) return;
               setTrying(null);
-              void trying?.start();
+              void trying.start();
             }}
           >
             Continue

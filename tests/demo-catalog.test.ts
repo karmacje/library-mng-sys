@@ -35,6 +35,7 @@ describe("same rules", () => {
     );
     expect(await titles({ q: "100%_" })).toEqual(["100%_ sure"]);
     expect(await titles({ q: " herbert " })).toEqual(["Dune"]);
+    expect(await titles({ q: "HERBERT" })).toEqual(["Dune"]);
     expect(await titles({ q: '"ace"' })).toEqual(["Dune"]);
     expect(await titles({ q: "cafe\u0301" })).toEqual(["Café"]); // composed, as the server does it
     expect(await titles({ q: "dune frank" })).toEqual(["Dune"]);

@@ -585,6 +585,9 @@ Stories: US-10, US-11. Depends on: FE-4, FE-5, FE-6.
 - Always visible on the Scan screen, before the first photo is sent: "Photos are sent to Google to be read. On its free plan, Google may use them to improve its products. Do not photograph anything private. Your results stay in this browser."
 - Also: "The demo allows 2 batches a day." Before **Retake** or **Re-sort**: "This uses one of today's two tries."
 - `demo_limit_reached`: everything stays, and it says when the next day starts. Rows can still be typed in and saved.
+- **Retake** and **Re-sort** ask first, with that sentence. A Retake counts as one reading and one sorting. If only the sortings are used up, the new text is kept and the genre is chosen by hand.
+- The demo Catalog is one record in `demo_books`, so that a save changes everything or nothing. Receipts stay in it after a delete, as on the server.
+- A Book whose genre the owner deleted since then keeps the name it had, and can get another one in the Catalog.
 - **Leave demo** asks first, then deletes the demo draft and demo Catalog, like signing out.
 
 ### Checklist

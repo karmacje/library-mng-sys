@@ -67,6 +67,7 @@ function BatchScan() {
     setFinished(false);
     setStopping(false);
     setProblem(null);
+    if (current.phase === "collecting") draft.closeProblems(); // About covers of a batch that is closed now.
     dispatch({ type: "scan/end", keepJob: true }); // One that was cut off, while the page did not close after all.
     try {
       await runScan(draft, { signal: leave.signal, stop: stop.signal, onWait: setWait });
