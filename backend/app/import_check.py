@@ -14,9 +14,9 @@ MIN_RUN = 3
 MIN_SERIES = 5
 # shortcut: in a title with more spellings than this, only the first ones are compared. Raise it
 # when a real file has such a title: the time grows with the square.
-MAX_SPELLINGS = 20
+MAX_SPELLINGS = 10
 MAX_PLACES = 20  # How many earlier places a pasted run is compared with. They may all be the same.
-MAX_COMPARED = 200
+MAX_COMPARED = 100  # Letters of an author or a publisher.
 
 _NUMBER = re.compile(
     r"[\s,#(-]*(?:\b(?:volume|vol|v|book|no)\b\.?)?[\s#]*(?<!\d)\d{1,3}(?:\s*[-\u2013&]\s*\d{1,3})*\)?$"

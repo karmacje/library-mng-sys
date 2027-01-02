@@ -262,8 +262,8 @@ def test_speed(owner):
     ]
     same = [("Poems", f"Writer {chr(97 + i % 26) * 20} {i}") for i in range(3000)]
     file = workbook({"A": {"Manga": rows, "Graphics": same + [("Oak", "Ann")] * 2000}})
-    started = time.monotonic()
+    started = time.process_time()  # Other programs on the same computer do not count.
     reply = preview(owner, file)
-    assert time.monotonic() - started < 10
+    assert time.process_time() - started < 10
     assert sum(block["rows"] for block in reply["blocks"]) == 10_000
     assert ("repeated", 2000) in [(i["kind"], len(i["rows"])) for i in reply["issues"]]

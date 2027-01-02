@@ -295,7 +295,9 @@ def _read(data: bytes) -> tuple[list[dict[str, Any]], list[dict[str, str]]]:
     return found, tabs
 
 
-def load(body: bytes) -> tuple[list[dict[str, Any]], list[dict[str, str]]]:
+def load(
+    body: Annotated[bytes, Depends(_body)],
+) -> tuple[list[dict[str, Any]], list[dict[str, str]]]:
     """The fixes, a line break, and the file. The preview and the import both use this, so the
     import writes what the preview counted."""
     line, _, data = body.partition(b"\n")
@@ -330,12 +332,6 @@ def load(body: bytes) -> tuple[list[dict[str, Any]], list[dict[str, str]]]:
     return blocks, tabs
 
 
-def _loaded(
-    body: Annotated[bytes, Depends(_body)],
-) -> tuple[list[dict[str, Any]], list[dict[str, str]]]:
-    return load(body)
-
-
 def _books(block: dict[str, Any]) -> list[dict[str, Any]]:
     """The rows that are imported."""
     return [
@@ -354,7 +350,7 @@ def _name(text: str) -> str:
     return book_match(text.replace("\u2019", "'"))
 
 
-File = Annotated[tuple[list[dict[str, Any]], list[dict[str, str]]], Depends(_loaded)]
+File = Annotated[tuple[list[dict[str, Any]], list[dict[str, str]]], Depends(load)]
 Database = Annotated[Db, Depends(get_db)]
 
 
