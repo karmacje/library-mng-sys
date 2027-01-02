@@ -1,6 +1,7 @@
 import type { APIRequestContext, Page } from "@playwright/test";
 
 import { type Batch, newBatch, newRow, type Row } from "../../lib/batch";
+import type { Book } from "../../lib/types";
 import {
   allowConsole,
   BACKEND,
@@ -48,7 +49,7 @@ async function addBook(request: APIRequestContext, title: string, photo = true) 
   expect((await request.post(`${BACKEND}/api/books/save`, { headers: OWNER, data })).ok()).toBe(true);
   return pathOf(item);
 }
-const saved = async (request: APIRequestContext): Promise<{ title: string; copies: number; photos: string[] }[]> =>
+const saved = async (request: APIRequestContext): Promise<Book[]> =>
   (await (await request.get(`${BACKEND}/api/books`, { headers: OWNER })).json()).items;
 
 /** Every image on the page has arrived. */
@@ -113,7 +114,8 @@ testBoth("several copies", async ({ page, request }) => {
   const again = () => good("Dune", { action: "add_copy" });
   const first = [good("Dune"), again()];
   await scanAndSave(page, first, "1 book added, 1 copy added.");
-  const second = [again()];
+  // With its match: without one the decision is dropped when the genre list arrives.
+  const second = [{ ...again(), match: (await saved(request))[0] }];
   await scanAndSave(page, second, "1 copy added."); // a later scan
   const rows = [...first, ...second];
   expect(await saved(request)).toMatchObject([{ copies: 3, photos: rows.map(pathOf) }]);
@@ -186,6 +188,86 @@ test("failed upload", async ({ page, request }) => {
   await toCatalog(page);
   await expect(small(page)).toHaveCount(2);
   await expect(placeholders(page)).toHaveCount(2);
+});
+
+test("the answer is lost and then no photo can be uploaded", async ({ page, request }) => {
+  await signIn(page);
+  const storage = await mockStorage(page);
+  const row = good("Dune");
+  allowConsole(page, /ERR_CONNECTION_RESET/);
+  await page.route(
+    "**/api/books/save",
+    async (route) => {
+      await route.fetch();
+      await route.abort("connectionreset");
+    },
+    { times: 1 },
+  );
+  await seedBatch(page, { ...newBatch(), phase: "review", rows: [row] });
+  await page.goto("/scan");
+  await button(page, "Save").click();
+  await expect(button(page, "Try again")).toBeVisible();
+  storage.fail = ({ kind }) => (kind === "upload" ? 500 : undefined);
+  await button(page, "Try again").click();
+  // The Book has its photo, so nothing is said about it.
+  await expect(page.getByText("1 book was saved earlier.", { exact: true })).toBeVisible();
+  expect((await saved(request))[0].photos).toEqual([pathOf(row)]);
+});
+
+test("links expire more than once", async ({ page }) => {
+  await page.clock.install();
+  await signIn(page);
+  const storage = await mockStorage(page);
+  const again = () => good("Dune", { action: "add_copy" });
+  const rows = [good("Dune"), again(), again(), again()];
+  await scanAndSave(page, rows, "1 book added, 3 copies added.");
+  const signs = () => storage.calls.filter(({ kind }) => kind === "sign").length;
+  allowConsole(page, /status of (400|500)/);
+
+  // Storage cannot be asked. The photos come back with the connection.
+  storage.fail = ({ kind }) => (kind === "sign" ? 500 : undefined);
+  await toCatalog(page);
+  await expect(placeholders(page)).toHaveCount(1);
+  storage.fail = () => undefined;
+  await page.evaluate(() => window.dispatchEvent(new Event("online")));
+  await expect(small(page)).toHaveCount(1);
+  await loaded(page);
+
+  await button(page, "Dune").click();
+  const next = editor(page).getByRole("button", { name: "Next" });
+  const shows = async (n: number) => {
+    await expect(large(page).getByRole("img")).toHaveAttribute("src", new RegExp(rows[n].receipt));
+    await loaded(page);
+  };
+  await shows(0);
+  for (const n of [1, 2]) {
+    await page.clock.fastForward(61 * 60_000);
+    const before = signs();
+    storage.fail = ({ kind }) => (kind === "read" && signs() === before ? 400 : undefined);
+    await next.click();
+    await shows(n);
+    expect(signs()).toBe(before + 1);
+  }
+
+  // At full size too, and the dialog stays open.
+  await large(page).click();
+  const big = fullSize(page).getByRole("img");
+  const old = await big.getAttribute("src");
+  await page.clock.fastForward(61 * 60_000);
+  await big.dispatchEvent("error");
+  await expect(big).toHaveAttribute("src", new RegExp(rows[2].receipt));
+  await expect(big).not.toHaveAttribute("src", old!);
+  await page.keyboard.press("Escape");
+
+  // One that never loads: no endless asking.
+  storage.fail = ({ kind, paths }) => (kind === "read" && paths[0] === pathOf(rows[3]) ? 400 : undefined);
+  const before = signs();
+  await page.clock.fastForward(61 * 60_000);
+  await next.click();
+  await expect(editor(page).getByText("This photo cannot be shown.")).toBeVisible();
+  await page.waitForTimeout(1000);
+  await expect(editor(page).getByText("This photo cannot be shown.")).toBeVisible();
+  expect(signs() - before).toBe(1);
 });
 
 test("no photo", async ({ page, request }) => {
