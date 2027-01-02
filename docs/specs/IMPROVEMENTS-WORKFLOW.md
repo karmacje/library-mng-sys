@@ -77,7 +77,7 @@ Checklist:
 - [x] `a: b`, `a b` and `A :  B` match each other; `a-b` does not match `a b` (`test_titles.py::test_colon_is_a_space`, `tests/match.test.ts::colon`)
 - [x] SQL, Python and TypeScript agree on the same list of examples (`test_titles.py::test_same_rule`)
 - [x] A Book saved in capitals without a colon is found as a duplicate of its new form, and the unique index refuses it too (`test_titles.py::test_old_form_is_found`)
-- [ ] A title and its subtitle are two lines in the Catalog; a title without one is one line; 1,000 characters do not break the card **(phone)** (`titles.spec.ts::title and subtitle`)
+- [x] A title and its subtitle are two lines in the Catalog; a title without one is one line; 1,000 characters do not break the card **(phone)** (`titles.spec.ts::title and subtitle`)
 - [ ] **(live)** The owner's nine photos, or others like them, give clean titles
 
 ---
