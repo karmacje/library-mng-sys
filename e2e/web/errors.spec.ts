@@ -63,6 +63,7 @@ test("a notice works with the keyboard only", async ({ page }) => {
 
   await tabTo(page, "Try again");
   await page.keyboard.press("Enter"); // fails again
+  await expect(page.getByRole("button", { name: "Try again" })).toBeEnabled(); // it was off while it ran
   await expect(alerts(page)).toBeVisible();
   await expect(page.getByRole("button", { name: "Try again" })).toBeFocused();
   await page.keyboard.press("Space"); // works
