@@ -9,6 +9,7 @@ import {
   expectAccessible,
   expectNoSidewaysScroll,
   OWNER_ID,
+  type Photo,
   queueAi,
   seedBatch,
   signIn,
@@ -36,20 +37,20 @@ async function open(page: Page, list: Row[], values: Partial<Batch> = {}) {
 }
 
 /** The stored batch. It is written a moment after a change: poll. */
-function stored(page: Page, ownerKey = OWNER_KEY): Promise<Batch | undefined> {
-  return page.evaluate(async (ownerKey) => {
+function stored(page: Page, ownerKey = OWNER_KEY, slot: "current" | "next" = "current"): Promise<Batch | undefined> {
+  return page.evaluate(async ([ownerKey, slot]) => {
     const last = localStorage.getItem(`lkks-last:${ownerKey}`);
-    if (last) return JSON.parse(last).current;
+    if (last) return JSON.parse(last)[slot] ?? undefined;
     const db = await new Promise<IDBDatabase>((resolve) => {
       indexedDB.open("lkks").onsuccess = (event) => resolve((event.target as IDBOpenDBRequest).result);
     });
     const batch = await new Promise((resolve) => {
-      const request = db.transaction("batches").objectStore("batches").get([ownerKey, "current"]);
+      const request = db.transaction("batches").objectStore("batches").get([ownerKey, slot]);
       request.onsuccess = () => resolve(request.result);
     });
     db.close();
     return batch as Batch | undefined;
-  }, ownerKey);
+  }, [ownerKey, slot]);
 }
 
 type Sent = { request_id: string; items: { id: string; title?: string }[] };
@@ -73,6 +74,15 @@ async function hold(page: Page, url: string) {
     return waiting.shift()!;
   };
   return { waiting, first, next: async () => (await first()).continue() };
+}
+
+/** Chooses files with the real **Upload** button of the covers card. */
+async function upload(page: Page, files: Photo[]) {
+  const [chooser] = await Promise.all([
+    page.waitForEvent("filechooser"),
+    page.getByRole("button", { name: "Upload", exact: true }).click(),
+  ]);
+  await chooser.setFiles(files);
 }
 
 const EXTRACT = "**/api/extract";
@@ -429,6 +439,56 @@ test("the scan works with the keyboard only", async ({ page }) => {
   await page.unroute(EXTRACT);
   await page.keyboard.press("Enter");
   await expect(finished(page)).toBeAttached();
+});
+
+test("Scan waits while photos are being added, then reads all of them", async ({ page, photo }) => {
+  const files = [await photo({ text: "One" }), await photo({ text: "Two" }), await photo({ text: "Three" })];
+  // The first photo is prepared at once, the others when the test says so.
+  await page.addInitScript(() => {
+    const real = window.createImageBitmap;
+    let asked = 0;
+    const gate = new Promise((open) => Object.assign(window, { letPhotosThrough: open }));
+    window.createImageBitmap = (async (...args: Parameters<typeof real>) => {
+      if (++asked > 1) await gate;
+      return real(...args);
+    }) as typeof real;
+  });
+  await signIn(page);
+  await page.goto("/scan");
+  const requests = sent(page);
+
+  await upload(page, files);
+  await expect(page.getByText("Adding 2 of 3")).toBeVisible();
+  await expect(button(page, "Scan")).toBeDisabled();
+  await button(page, "Scan").click({ force: true });
+  await page.waitForTimeout(700); // time in which a request would leave
+  expect(requests).toHaveLength(0);
+  await expect(button(page, "Scan")).toBeDisabled();
+
+  await page.evaluate(() => (window as unknown as { letPhotosThrough: () => void }).letPhotosThrough());
+  await button(page, "Scan").click();
+  await expect(finished(page)).toBeAttached();
+  expect(requests.map((r) => body(r).items.length)).toEqual([3, 3]);
+});
+
+test("covers added during a scan are left for the next batch", async ({ page, photo }) => {
+  const list = rows(2);
+  await open(page, list);
+  const requests = sent(page);
+  const extract = await hold(page, EXTRACT);
+  await button(page, "Scan").click();
+  const first = await extract.first();
+
+  await upload(page, [await photo({ text: "Later" })]);
+  await expect.poll(async () => (await stored(page, OWNER_KEY, "next"))?.rows.length).toBe(1);
+  await first.continue();
+  await expect(finished(page)).toBeAttached();
+
+  expect(requests.map((r) => ids(body(r).items))).toEqual([ids(list), ids(list)]);
+  await expect.poll(async () => (await stored(page))?.job).toBeNull();
+  expect(ids((await stored(page))!.rows)).toEqual(ids(list));
+  const [later] = (await stored(page, OWNER_KEY, "next"))!.rows;
+  expect(later).toMatchObject({ read: "waiting", title: "", sorted: false });
 });
 
 testBoth("the states of a scan are accessible", async ({ page, request }) => {
