@@ -153,25 +153,27 @@ export function ImportDialog({ file, id, onChoose, onClose }: Props) {
             ))}
           </div>
         )}
-        {failed && <ErrorNotice error={failed} onAction={start} />}
-        <div className="flex flex-wrap justify-end gap-3">
-          {(notRead || (preview && fresh === 0)) && (
-            <Button variant="secondary" onClick={onChoose}>
-              Choose another file
-            </Button>
-          )}
-          {preview && fresh > 0 && (
-            <Button
-              busy={importing}
-              onClick={() => {
-                setFailed(null);
-                start().catch(() => {}); // It is in `failed`.
-              }}
-            >
-              {importing ? "Importing…" : `Import ${fresh.toLocaleString("en")} ${fresh === 1 ? "book" : "books"}`}
-            </Button>
-          )}
-        </div>
+        {(notRead || preview) && (
+          // Stays in view: on a phone the lists are several screens long.
+          <div className="sticky -bottom-5 -mx-5 -mb-5 grid gap-3 border-t border-line bg-paper px-5 py-3">
+            {failed && <ErrorNotice error={failed} onAction={start} />}
+            {fresh > 0 ? (
+              <Button
+                busy={importing}
+                onClick={() => {
+                  setFailed(null);
+                  start().catch(() => {}); // It is in `failed`.
+                }}
+              >
+                {importing ? "Importing…" : `Import ${fresh.toLocaleString("en")} ${fresh === 1 ? "book" : "books"}`}
+              </Button>
+            ) : (
+              <Button variant="secondary" onClick={onChoose}>
+                Choose another file
+              </Button>
+            )}
+          </div>
+        )}
       </div>
     </Dialog>
   );
@@ -204,6 +206,8 @@ function Block({ block, first, genres, value, disabled, error, onChange }: Block
           {(props) => (
             <select
               {...props}
+              // Not behind the button at the bottom when it gets the focus.
+              className={`${props.className} scroll-mb-40`}
               disabled={disabled}
               value={value ?? ""}
               onChange={(event) => onChange(event.target.value)}
