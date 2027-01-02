@@ -232,8 +232,8 @@ Stories: US-1. Depends on: FE-8.
 
 - `/` shows the app's name, one sentence, **Sign in** and **Try demo**. A signed-in owner is sent to `/scan`.
 - Sign-in form: email and password, `autocomplete="email"` and `current-password`. `signInWithPassword`. No sign-up link and no reset link: the owner resets the password in the Supabase dashboard.
-- One Supabase client, default storage (`localStorage`), automatic refresh. This is what keeps the owner signed in.
-- After sign-in, `GET /api/taxonomy` confirms the account. A 403 signs out again and says "This account is not the owner."
+- One Supabase client keeps the session: default storage (`localStorage`), automatic refresh. This is what keeps the owner signed in.
+- The password is checked with a second client that stores nothing. `GET /api/taxonomy` then confirms the account, and only then is the session stored. So a reload or another tab never sees an account that is not the owner. A 403 ends that session again and says "This account is not the owner." If the library cannot be reached, nobody is signed in either.
 - Messages: wrong details, too many tries, no connection. Never say whether the email exists.
 - Without the two Supabase variables the sign-in button says that sign-in is not set up. The demo still works.
 
@@ -243,17 +243,19 @@ Stories: US-1. Depends on: FE-8.
 | The session ends by itself | **Kept.** Supabase sends the same `SIGNED_OUT` event for an expired session, so this event must never delete anything |
 | Another account signs in | Drafts are stored per user ID, so it does not see them |
 
-Signing out works without a connection: the local session and the drafts are removed anyway.
+Signing out works without a connection: the local session and the drafts are removed anyway. The welcome screen is then shown in place, because `/` cannot be loaded. Other tabs of this browser are signed out too.
+
+When another account signs in on an open page, the whole page starts anew: batch, genre list and messages.
 
 ### Checklist
 
-- [ ] Sign in, reload, still signed in **(phone)** (`e2e/web/auth.spec.ts::stays signed in`)
-- [ ] Wrong password and no connection give different, clear messages (`e2e/web/auth.spec.ts::sign-in errors`)
-- [ ] A 403 account is signed out again with its message (`e2e/web/auth.spec.ts::not the owner`)
-- [ ] An expired session keeps the draft; after sign-in the batch is back (`e2e/web/auth.spec.ts::expiry keeps the batch`)
-- [ ] **Sign out** asks when a batch exists, and deletes it, also without a connection (`e2e/web/auth.spec.ts::sign out clears the batch`)
-- [ ] An owner whose session ended never makes a demo request (`e2e/web/auth.spec.ts::no silent demo`)
-- [ ] The form works with the keyboard only and has no axe errors (`e2e/web/auth.spec.ts::accessible`)
+- [x] Sign in, reload, still signed in **(phone)** (`e2e/web/auth.spec.ts::stays signed in`)
+- [x] Wrong password and no connection give different, clear messages (`e2e/web/auth.spec.ts::sign-in errors`)
+- [x] A 403 account is signed out again with its message (`e2e/web/auth.spec.ts::not the owner`)
+- [x] An expired session keeps the draft; after sign-in the batch is back (`e2e/web/auth.spec.ts::expiry keeps the batch`)
+- [x] **Sign out** asks when a batch exists, and deletes it, also without a connection (`e2e/web/auth.spec.ts::sign out clears the batch`)
+- [x] An owner whose session ended never makes a demo request (`e2e/web/auth.spec.ts::no silent demo`)
+- [x] The form works with the keyboard only and has no axe errors (`e2e/web/auth.spec.ts::accessible`)
 - [ ] **(live)** The real account signs in on a phone and is still signed in the next day
 
 ---
