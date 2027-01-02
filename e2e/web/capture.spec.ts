@@ -892,6 +892,7 @@ test("Back during a retake closes the camera", async ({ page, photo }) => {
 });
 
 test("a key press right after the camera closes works", async ({ page }) => {
+  page.on("filechooser", () => {}); // from the start: otherwise the key can be faster than the listening
   await openScan(page);
   await openCamera(page);
   await button(dialog(page), "Done").press("Enter");
