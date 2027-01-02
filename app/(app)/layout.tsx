@@ -19,10 +19,11 @@ export default function AppLayout({ children }: { children: ReactNode }) {
 
   // Never the wrong mode: nothing is shown until it is known.
   if (!ownerKey) return <EmptyMenu />;
+  // Another person: everything starts anew, also the genre list and the message on the screen.
   return (
-    <MessagesProvider>
+    <MessagesProvider key={ownerKey}>
       <TaxonomyProvider>
-        <BatchProvider key={ownerKey} ownerKey={ownerKey}>
+        <BatchProvider ownerKey={ownerKey}>
           <Menu />
           <main className="px-4 pt-6 pb-[calc(5.5rem+env(safe-area-inset-bottom))] md:ml-56 md:px-8 md:pb-10">
             <div className="mx-auto max-w-5xl">
