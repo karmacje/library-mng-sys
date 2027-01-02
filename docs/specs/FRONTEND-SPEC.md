@@ -532,18 +532,19 @@ Stories: US-8. Depends on: FE-8.
 - **Delete** asks first. With `genre_in_use`, the same dialog then asks where to move the books: a list without the genre or sub-genre being deleted. The second request has `move_books_to`.
 - The last genre, and the last sub-genre of a genre, have no **Delete**, with the reason in words.
 - `not_found`: another tab changed it. Load the list again and say so.
+- **Save** always sends the name, also an unchanged one: after a lost answer the name on the screen may be the old one.
 - Rows of an open batch whose sub-genre was deleted lose it and are highlighted.
 
 ### Checklist
 
 - [ ] Add, rename and reorder genres and sub-genres; the new order is in the Catalog tabs **(phone)** (`e2e/web/genres.spec.ts::changes`)
-- [ ] A used name is refused beside its field, and the text stays (`e2e/web/genres.spec.ts::used name`)
-- [ ] Deleting an empty one asks once; a used one asks where to move the books, and they are there afterwards (`e2e/web/genres.spec.ts::delete and move`)
-- [ ] The place being deleted is not offered as a target (`e2e/web/genres.spec.ts::targets`)
-- [ ] The last ones cannot be deleted (`e2e/web/genres.spec.ts::keep one`)
-- [ ] An open batch notices a deleted genre (`e2e/web/genres.spec.ts::open batch`)
-- [ ] Demo has no menu entry, and `/genres` sends it to `/scan` (`e2e/web/genres.spec.ts::owner only`)
-- [ ] Keyboard only, and no axe errors (`e2e/web/genres.spec.ts::accessible`)
+- [x] A used name is refused beside its field, and the text stays (`e2e/web/genres.spec.ts::used name`)
+- [x] Deleting an empty one asks once; a used one asks where to move the books, and they are there afterwards (`e2e/web/genres.spec.ts::delete and move`)
+- [x] The place being deleted is not offered as a target (`e2e/web/genres.spec.ts::targets`)
+- [x] The last ones cannot be deleted (`e2e/web/genres.spec.ts::keep one`)
+- [x] An open batch notices a deleted genre (`e2e/web/genres.spec.ts::open batch`)
+- [x] Demo has no menu entry, and `/genres` sends it to `/scan` (`e2e/web/genres.spec.ts::owner only`)
+- [x] Keyboard only, and no axe errors (`e2e/web/genres.spec.ts::accessible`)
 
 ---
 
