@@ -248,11 +248,11 @@ testBoth("check", async ({ page, request }) => {
   await expect(dialog(page).getByRole("heading", { name: "Check these first" })).toBeVisible();
   await expect(dialog(page).locator("summary")).toHaveText([
     "No title 1 to check",
-    "Copies is not a number 1 to check",
-    "The same rows twice 1 to check",
-    "Series with several authors 1 to check",
+    "Copies not clear 1 to check",
+    "Pasted twice 1 to check",
+    "Mixed-up series 1 to check",
     "Nearly the same book 1 to check",
-    "The same book more than once 1 to check",
+    "Repeated books 1 to check",
     "Capital letters 1 to check",
     "No author 1 to check",
   ]);
@@ -304,11 +304,11 @@ testBoth("check", async ({ page, request }) => {
   await press(untitled, "Leave out");
   await expect(row(untitled, "No title")).toContainText("Left out.");
 
-  const pasted = await flagged(page, "The same rows twice");
+  const pasted = await flagged(page, "Pasted twice");
   await expect(pasted).toContainText("Rows 6 to 8 repeat rows 3 to 5.");
-  await press(pasted, "Leave them all out");
+  await press(pasted, "Leave all out");
 
-  const series = await flagged(page, "Series with several authors");
+  const series = await flagged(page, "Mixed-up series");
   await press(series, "Use for all 6 rows");
   await expect(series.getByLabel("Author of the whole series")).toHaveAccessibleDescription(
     "Type an author or a publisher.",
@@ -328,18 +328,18 @@ testBoth("check", async ({ page, request }) => {
 
   const alike = await flagged(page, "Nearly the same book");
   await expect(alike).toContainText("Suggestion: Publisher becomes “North Press”.");
-  await press(alike, "Make them one book");
-  const repeated = await flagged(page, "The same book more than once");
+  await press(alike, "Make one book");
+  const repeated = await flagged(page, "Repeated books");
   await expect(repeated).toContainText("One book with 5 copies.");
-  await press(repeated, "Add up the copies");
-  await expect(dialog(page).locator("summary", { hasText: "to check" })).toHaveText(/Copies is not a number/);
+  await press(repeated, "Add them up");
+  await expect(dialog(page).locator("summary", { hasText: "to check" })).toHaveText(/Copies not clear/);
 
   await press(dialog(page), "Check again");
   await expect(importButton(page)).toHaveText("Import 13 books");
   // Glass Harbour is now the same book twice. What was called fine does not come back.
   await expect(dialog(page).locator("summary")).toHaveText([
-    "Copies is not a number 1 to check",
-    "The same book more than once 1 to check",
+    "Copies not clear 1 to check",
+    "Repeated books 1 to check",
   ]);
   await expect(repeated).toContainText("Glass Harbour");
   await expect(repeated).not.toContainText("Salt Road");

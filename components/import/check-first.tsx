@@ -54,24 +54,24 @@ type GroupWords = {
 const WORDS: Record<Kind, GroupWords> = {
   title: { name: "No title", why: "A book needs a title. Without one, these rows are left out." },
   text: {
-    name: "A date, an error or a very long text",
-    why: "Excel sometimes changes a title into a date. These rows are left out until you correct them.",
+    name: "Not a text",
+    why: "A date, an Excel error or a very long text. These rows are left out until you correct them.",
   },
   copies: {
-    name: "Copies is not a number",
+    name: "Copies not clear",
     why: "These rows are left out until the number of copies is right.",
   },
   pasted: {
-    name: "The same rows twice",
+    name: "Pasted twice",
     why: "These rows repeat earlier ones, in the same order. If they stay, their copies are added up.",
-    suggest: "Leave them all out",
+    suggest: "Leave all out",
     fine: "Keep them",
     isFine: "They stay. Their copies are added up.",
     changed: "They are all left out.",
   },
   series: {
-    name: "Series with several authors",
-    why: "Maybe only the titles were sorted. Then these books have the author of another one.",
+    name: "Mixed-up series",
+    why: "The books of one series have several authors. Maybe only the titles were sorted in Excel, and not the authors.",
     fine: "The authors are right",
     isFine: "The authors are right.",
     changed: "Used for the whole series.",
@@ -79,15 +79,15 @@ const WORDS: Record<Kind, GroupWords> = {
   alike: {
     name: "Nearly the same book",
     why: "The title is the same, the author or the publisher not quite. Like this they become different books.",
-    suggest: "Make them one book",
-    fine: "They are different",
+    suggest: "Make one book",
+    fine: "Keep apart",
     isFine: "They stay different books.",
     changed: "They become one book.",
   },
   repeated: {
-    name: "The same book more than once",
-    why: "It becomes one book, and the copies are added up.",
-    fine: "Add up the copies",
+    name: "Repeated books",
+    why: "The same book in several rows. It becomes one book, and the copies are added up.",
+    fine: "Add them up",
     isFine: "The copies are added up.",
     changed: "Only the first row is imported.",
   },
@@ -110,7 +110,12 @@ type Shared = Omit<Props, "cases">;
 
 /** What looks wrong in the file, one closed group for each kind. */
 export function CheckFirst({ cases, ...shared }: Props) {
-  const groups = useMemo(() => Map.groupBy(cases, ({ kind }) => kind), [cases]);
+  const groups = useMemo(() => {
+    const found = Map.groupBy(cases, ({ kind }) => kind);
+    // First the series itself, then the single books that may have got one of its authors.
+    found.get("series")?.sort((a, b) => b.rows.length - a.rows.length);
+    return found;
+  }, [cases]);
   return (
     <section aria-labelledby="check-first" className="grid gap-2">
       <h3 id="check-first" className="font-semibold">
@@ -242,6 +247,7 @@ function CaseCard({ one, ...shared }: Shared & { one: Case }) {
     <div role="group" aria-labelledby={head} tabIndex={-1} className={CARD}>
       <p id={head} className="font-medium wrap-anywhere">
         {kind === "pasted" ? text : rows[0].title}
+        {kind === "series" && ` and ${count(rows.length - 1, "more row")}`}
       </p>
       {kind !== "pasted" && text && !said && <p className="text-sm">{text}</p>}
       {kind === "series" && !said && (
@@ -250,12 +256,12 @@ function CaseCard({ one, ...shared }: Shared & { one: Case }) {
       {said && <Done>{isFine || words.changed}</Done>}
       <Actions locked={locked} onUndo={said ? () => onChange(undo(work, one, null)) : undefined}>
         {suggestion}
+        {fine}
         {kind === "repeated" && (
           <Press locked={locked} onPress={() => set(leaveOut(rows.slice(1)))}>
-            Keep only the first
+            Keep the first
           </Press>
         )}
-        {fine}
       </Actions>
       <Some items={rows}>
         {(row) => (
@@ -267,6 +273,7 @@ function CaseCard({ one, ...shared }: Shared & { one: Case }) {
             {...shared}
             className="grid min-w-0 gap-2 border-t border-line pt-3"
             fixed={kind === "pasted" || said === "fine"}
+            heading={kind === "pasted" ? undefined : rows[0].title}
           />
         )}
       </Some>
@@ -283,6 +290,8 @@ type RowProps = Shared & {
   text?: string;
   /** The words, when the whole case is fine. */
   isFine?: string | false;
+  /** The title above all rows of the case. It is not repeated in each row. */
+  heading?: string;
   /** Only shown: this row has no buttons of its own. */
   fixed?: boolean;
   /** Buttons before **Edit** and **Leave out**. */
@@ -290,12 +299,12 @@ type RowProps = Shared & {
 };
 
 function RowCard(props: RowProps) {
-  const { one, row, which, className, text, isFine, fixed, children } = props;
+  const { one, row, which, className, text, isFine, heading, fixed, children } = props;
   const { seen, work, blocks, locked, onChange } = props;
   const [editing, setEditing] = useState(false);
   const title = useId();
   const place = useId();
-  const edit = useId();
+  const editId = useId();
   const key = rowKey(row);
   const set = (changes: Fixes) => onChange(change(work, one, which, changes));
 
@@ -308,33 +317,56 @@ function RowCard(props: RowProps) {
   const changes = fix && was(row, fix);
   const done = isFine || (fix?.skip ? one.kind !== "pasted" && "Left out." : changes && `Changed. ${changes}`);
   const offer = !settled && !decision(one, work) && row.fix && becomes(row, row.fix);
-  const { tab, heading } = blocks[row.block];
+  const list = blocks[row.block];
+  const [tab, name] = [list.tab.trim(), list.heading.trim()];
 
   const wasEditing = useRef(false);
   useEffect(() => {
-    if (wasEditing.current && !editing) focusIfLost(edit);
+    if (wasEditing.current && !editing) focusIfLost(editId);
     wasEditing.current = editing;
-  }, [editing, edit]);
+  }, [editing, editId]);
 
+  const edit = (
+    <Press id={editId} locked={locked} variant="plain" onPress={() => setEditing(true)}>
+      Edit
+    </Press>
+  );
   return (
     <div role="group" aria-labelledby={`${title} ${place}`} tabIndex={-1} className={className}>
-      <div className={fix?.skip ? "text-muted" : ""}>
-        <p id={title} className="font-medium wrap-anywhere">
-          {now.title || "No title"}
-        </p>
-        <p className="text-sm wrap-anywhere">{rowWords(now)}</p>
-        <p id={place} className="text-sm wrap-anywhere text-muted">
-          {`Row ${row.row} of ${heading}${tab.trim() === heading.trim() ? "" : `, tab ${tab.trim()}`}`}
-        </p>
+      <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
+        <div className="grid min-w-0 flex-1 basis-60 gap-2">
+          <div className={fix?.skip ? "text-muted" : ""}>
+            <p id={title} className={now.title === heading ? "sr-only" : "font-medium wrap-anywhere"}>
+              {now.title || "No title"}
+            </p>
+            <p className="text-sm wrap-anywhere">{rowWords(now)}</p>
+            <p id={place} className="text-sm wrap-anywhere text-muted">
+              {`Row ${row.row} of ${name}${tab === name ? "" : `, tab ${tab}`}`}
+            </p>
+          </div>
+          {text && !settled && <p className="text-sm wrap-anywhere">{text}</p>}
+          {offer && (
+            <p className="rounded-lg bg-tint px-3 py-2 text-sm wrap-anywhere text-green-dark">
+              <span className="font-medium">Suggestion:</span> {offer}
+            </p>
+          )}
+          {done && <Done>{done}</Done>}
+        </div>
+        {!editing && !fixed && !byCase && (
+          <Actions
+            locked={locked}
+            onUndo={settled ? () => onChange(undo(work, one, which)) : undefined}
+            beside={!isFine && !fix?.skip && edit}
+          >
+            {children}
+            {edit}
+            <Press locked={locked} variant="plain" onPress={() => set(leaveOut([row]))}>
+              Leave out
+            </Press>
+          </Actions>
+        )}
       </div>
-      {text && !settled && <p className="text-sm wrap-anywhere">{text}</p>}
-      {offer && (
-        <p className="rounded-lg bg-tint px-3 py-2 text-sm wrap-anywhere text-green-dark">
-          <span className="font-medium">Suggestion:</span> {offer}
-        </p>
-      )}
-      {done && <Done>{done}</Done>}
-      {editing ? (
+      {editing && (
         <EditForm
           kind={one.kind}
           old={before(row, one, which, work)}
@@ -346,27 +378,6 @@ function RowCard(props: RowProps) {
             if (Object.keys(typed).length) set({ [key]: typed });
           }}
         />
-      ) : (
-        !fixed &&
-        !byCase && (
-          <Actions
-            locked={locked}
-            onUndo={settled ? () => onChange(undo(work, one, which)) : undefined}
-            always={
-              !isFine &&
-              !fix?.skip && (
-                <Press id={edit} locked={locked} variant="plain" onPress={() => setEditing(true)}>
-                  Edit
-                </Press>
-              )
-            }
-          >
-            {children}
-            <Press locked={locked} variant="plain" onPress={() => set(leaveOut([row]))}>
-              Leave out
-            </Press>
-          </Actions>
-        )
       )}
     </div>
   );
@@ -392,12 +403,12 @@ type ActionsProps = {
   /** Only when something was done. Then the buttons make place for **Undo**. */
   onUndo?: () => void;
   undoWords?: string;
-  /** Stays when something was done. */
-  always?: ReactNode;
+  /** Beside **Undo**. */
+  beside?: ReactNode;
   children: ReactNode;
 };
 
-function Actions({ locked, onUndo, undoWords = "Undo", always, children }: ActionsProps) {
+function Actions({ locked, onUndo, undoWords = "Undo", beside, children }: ActionsProps) {
   const box = useRef<HTMLDivElement>(null);
   const done = !!onUndo;
   const wasDone = useRef(done);
@@ -410,13 +421,15 @@ function Actions({ locked, onUndo, undoWords = "Undo", always, children }: Actio
   return (
     <div ref={box} className="flex flex-wrap gap-2 empty:hidden">
       {onUndo ? (
-        <Press locked={locked} onPress={onUndo}>
-          {undoWords}
-        </Press>
+        <>
+          <Press locked={locked} onPress={onUndo}>
+            {undoWords}
+          </Press>
+          {beside}
+        </>
       ) : (
         children
       )}
-      {always}
     </div>
   );
 }

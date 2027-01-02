@@ -269,12 +269,7 @@ export function ImportFile({ file, id, onChoose, onClose }: Props) {
             </>
           ) : fresh > 0 ? (
             <>
-              {!unclear &&
-                restWords(cases, seen.done, sum("problems")).map((line) => (
-                  <p key={line} className="text-sm">
-                    {line}
-                  </p>
-                ))}
+              {!unclear && <p className="text-sm empty:hidden">{restWords(cases, seen.done, sum("problems")).join(" ")}</p>}
               <Button busy={!!running} onClick={(event) => singleTap(event, start)}>
                 {running === "import" ? "Importing…" : running ? "Checking…" : `Import ${count(fresh, "book")}`}
               </Button>
