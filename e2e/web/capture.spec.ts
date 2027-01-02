@@ -401,6 +401,7 @@ testBoth("remove and retake", async ({ page, photo }) => {
   await expect(dialog(page)).toHaveCount(0);
   await expect.poll(shown).not.toContain(300);
   await expect(covers(page)).toHaveCount(3);
+  await page.waitForTimeout(550); // sooner, a tap where **Capture** was counts as its second half
   await button(page, "Retake cover 3").click();
   await button(dialog(page), "Cancel").click();
   await expect.poll(async () => (await widths(page))[2]).toBe(320);
@@ -580,4 +581,340 @@ test("no sideways scrolling at 360 px, and targets of 44 px", async ({ page, pho
   await openCamera(page);
   await expectNoSidewaysScroll(page);
   await expect(button(dialog(page), "Done")).toBeInViewport({ ratio: 1 });
+});
+
+// ---- Double taps, Cancel, drops and messages ----
+
+/** While `__hold` is set, decoding a photo waits for `release`. Rows are only added after it. */
+function holdPhotos(page: Page) {
+  return page.addInitScript(() => {
+    const real = window.createImageBitmap;
+    const waiting: (() => void)[] = [];
+    (window as any).__release = () => {
+      (window as any).__hold = false;
+      waiting.splice(0).forEach((go) => go());
+    };
+    window.createImageBitmap = (async (...args: Parameters<typeof real>) => {
+      if ((window as any).__hold) await new Promise<void>((resolve) => waiting.push(resolve));
+      return real(...args);
+    }) as typeof real;
+  });
+}
+const hold = (page: Page) => page.evaluate(() => void ((window as any).__hold = true));
+const release = (page: Page) => page.evaluate(() => (window as any).__release());
+
+const several = (one: Photo, count: number) =>
+  Array.from({ length: count }, (_, n) => ({ ...one, name: `${n}.jpg` }));
+
+type Point = { x: number; y: number };
+
+/**
+ * Scrolls so that a button of the page behind the dialog lies under a point of `target`. Returns that point
+ * and the name of the button.
+ */
+async function overPageButton(page: Page, target: Locator) {
+  const area = (await target.boundingBox())!;
+  const found = await page.evaluate((area) => {
+    const y = area.y + area.height / 2;
+    for (let x = area.x + 6; x < area.x + area.width - 6; x += 8) {
+      for (const button of document.querySelectorAll<HTMLElement>("main button")) {
+        const name = button.getAttribute("aria-label") ?? button.textContent!;
+        if (button.closest("dialog") || !/^(Retake|Remove|Upload|Camera)/.test(name)) continue;
+        const box = button.getBoundingClientRect();
+        const top = box.top + box.height / 2 - y + scrollY;
+        const reachable = top >= 0 && top <= document.documentElement.scrollHeight - innerHeight;
+        if (x <= box.left + 2 || x >= box.right - 2 || !reachable) continue;
+        scrollTo(0, top);
+        return { x, y, name };
+      }
+    }
+    return null;
+  }, area);
+  expect(found, "a button of the page under the dialog's button").not.toBeNull();
+  return found!;
+}
+
+/** Two quick taps with a finger, or clicks with the mouse. `between` runs after the first one. */
+async function doubleTap(page: Page, { x, y }: Point, touch: boolean, between: () => Promise<unknown>) {
+  const tap = (clickCount: number) =>
+    touch ? page.touchscreen.tap(x, y) : page.mouse.click(x, y, { delay: 10 * clickCount });
+  await tap(1);
+  const first = Date.now();
+  await between();
+  expect(Date.now() - first, "too slow to count as a double tap").toBeLessThan(450);
+  await tap(2);
+}
+
+testBoth("a double tap that closes the camera presses nothing under it", async ({ page, photo }) => {
+  const touch = page.viewportSize()!.width < 500;
+  await openScan(page);
+  await upload(page, several(await photo({ width: 60, height: 80 }), 12));
+  await expect(covers(page)).toHaveCount(12);
+  let choosers = 0;
+  page.on("filechooser", () => choosers++);
+  const ids = () => storedCovers(page).then((rows) => rows.map((row) => row.id));
+  const before = await ids();
+
+  for (const [opener, closer] of [
+    ["Camera", "Done"],
+    ["Camera", "Close"],
+    ["Retake cover 5", "Cancel"],
+    ["Retake cover 5", "Close"],
+    ["Retake cover 5", "Capture"],
+  ]) {
+    // On a wide screen no button of the page can be scrolled under the dialog's X.
+    if (closer === "Close" && !touch) continue;
+    await test.step(`${opener}, ${closer}`, async () => {
+      await page.waitForTimeout(550); // the guard of the step before is gone
+      await button(page, opener).evaluate((element: HTMLElement) => element.click());
+      if (closer !== "Close") await expect(button(dialog(page), "Capture")).toBeEnabled();
+      const point = await overPageButton(page, button(dialog(page), closer));
+      await doubleTap(page, point, touch, () => expect(dialog(page)).toHaveCount(0));
+      await page.waitForTimeout(300); // time for what the second tap must not do
+      await expect(dialog(page)).toHaveCount(0);
+      expect(choosers).toBe(0);
+    });
+  }
+  expect(await ids()).toEqual(before);
+});
+
+test("a tap elsewhere right after the camera closes still works", async ({ page }) => {
+  await openScan(page);
+  await openCamera(page);
+  await button(dialog(page), "Done").click();
+  await button(page, "Camera").click(); // far from **Done**, and at once
+  await expect(dialog(page)).toBeVisible();
+});
+
+for (const how of ["Cancel", "Close", "Escape"]) {
+  for (const kind of ["a photo", "a broken file"]) {
+    test(`${how} during a retake with ${kind} keeps the old photo`, async ({ page, photo }) => {
+      await holdPhotos(page);
+      await openScan(page);
+      await upload(page, [await photo({ width: 300, height: 400 })]);
+      await expect(covers(page)).toHaveCount(1);
+      await button(page, "Retake cover 1").click();
+      await hold(page);
+      await dialog(page)
+        .locator("input[type=file]")
+        .setInputFiles(kind === "a photo" ? await photo({ width: 333, height: 400 }) : file("bad.jpg", "image/jpeg"));
+      if (how === "Escape") await page.keyboard.press("Escape");
+      else await button(dialog(page), how).click();
+      await expect(dialog(page)).toHaveCount(0);
+
+      await page.waitForTimeout(550);
+      await openCamera(page);
+      // Every message that shows from now on, also one that is gone again a moment later.
+      await page.evaluate(() => {
+        const seen: string[] = ((window as any).__messages = []);
+        new MutationObserver(() => {
+          document.querySelectorAll('dialog [role="alert"]').forEach((alert) => seen.push(alert.textContent!));
+        }).observe(document.body, { subtree: true, childList: true, characterData: true });
+      });
+      await release(page);
+      // A new cover is prepared after the retake, so the retake has ended when it is there.
+      await button(dialog(page), "Capture").click();
+      await expect(dialog(page).getByText("2/30")).toBeVisible();
+      await expect(dialog(page)).toBeVisible();
+      expect(await page.evaluate(() => (window as any).__messages)).toEqual([]);
+      expect((await widths(page))[0]).toBe(300);
+      await expect.poll(() => photoCount(page)).toBe(2);
+    });
+  }
+}
+
+/** Whether the page keeps the browser from opening a file dropped on it. */
+const dropIsCaught = (page: Page) =>
+  page.evaluate(() =>
+    ["dragover", "drop"].map((type) => {
+      const dataTransfer = new DataTransfer();
+      dataTransfer.items.add(new File(["x"], "a.jpg", { type: "image/jpeg" }));
+      const event = new DragEvent(type, { dataTransfer, bubbles: true, cancelable: true });
+      document.querySelector("h1")!.dispatchEvent(event);
+      return event.defaultPrevented;
+    }),
+  );
+
+test("a file dropped on a locked batch is swallowed", async ({ page }) => {
+  await openScan(page);
+  const second = await page.context().newPage();
+  await second.goto("/scan");
+  await expect(second.getByText("open in another tab")).toBeVisible();
+  expect(await dropIsCaught(second)).toEqual([true, true]);
+  expect(await photoCount(page)).toBe(0);
+});
+
+test("a file dropped on a batch that cannot be read is swallowed", async ({ page }) => {
+  await page.addInitScript(() => {
+    IDBObjectStore.prototype.get = () => {
+      throw new DOMException("damaged", "UnknownError");
+    };
+  });
+  await signIn(page);
+  await page.goto("/scan");
+  await expect(page.getByText("could not be read")).toBeVisible();
+  expect(await dropIsCaught(page)).toEqual([true, true]);
+  expect(await photoCount(page)).toBe(0);
+});
+
+test("a second upload keeps what the first refused", async ({ page, photo }) => {
+  await holdPhotos(page);
+  await openScan(page);
+  const one = await photo();
+  await hold(page);
+  await upload(page, [one, file("first.pdf", "application/pdf")]);
+  await upload(page, [one, file("second.pdf", "application/pdf")]);
+  await release(page);
+  await expect(covers(page)).toHaveCount(2);
+  const message = page.getByRole("alert").filter({ hasText: ".pdf" });
+  await expect(message).toContainText("first.pdf");
+  await expect(message).toContainText("second.pdf");
+
+  // A later upload starts afresh.
+  await upload(page, [one]);
+  await expect(covers(page)).toHaveCount(3);
+  await expect(message).toHaveCount(0);
+});
+
+test("Capture waits for the picture, also after the camera was turned off", async ({ page }) => {
+  await page.addInitScript(() => {
+    const real = navigator.mediaDevices.getUserMedia.bind(navigator.mediaDevices);
+    navigator.mediaDevices.getUserMedia = async (constraints) => {
+      if ((window as any).__slow) await new Promise<void>((resolve) => ((window as any).__answer = resolve));
+      const stream = await real(constraints);
+      (window as any).__track = stream.getTracks()[0];
+      return stream;
+    };
+  });
+  await openScan(page);
+  await openCamera(page);
+  await page.evaluate(() => {
+    (window as any).__slow = true;
+    (window as any).__track.dispatchEvent(new Event("ended"));
+  });
+  await expect(dialog(page).getByRole("alert")).toContainText("The camera was turned off.");
+  await button(dialog(page), "Try again").click();
+  await expect(page.getByLabel("Camera picture")).toBeVisible();
+  await expect(button(dialog(page), "Capture")).toBeDisabled();
+  await page.evaluate(() => (window as any).__answer());
+  await expect(button(dialog(page), "Capture")).toBeEnabled();
+});
+
+test("opening a camera clears older messages, and so does leaving a retake", async ({ page, photo }) => {
+  await openScan(page);
+  const refused = file("notes.pdf", "application/pdf");
+  const message = page.getByRole("alert").filter({ hasText: "Use a JPG" });
+  await upload(page, [await photo(), refused]);
+  await expect(message).toBeVisible();
+  await button(page, "Camera").click();
+  await expect(button(dialog(page), "Capture")).toBeEnabled();
+  await expect(message).toHaveCount(0);
+  await button(dialog(page), "Done").click();
+
+  await page.waitForTimeout(550);
+  await upload(page, [refused]);
+  await expect(message).toBeVisible();
+  await button(page, "Retake cover 1").click();
+  await expect(message).toHaveCount(0);
+  await dialog(page).locator("input[type=file]").setInputFiles(refused);
+  await expect(message).toBeVisible();
+  await button(dialog(page), "Cancel").click();
+  await expect(message).toHaveCount(0);
+});
+
+test("after Close message the focus stays near", async ({ page, photo }) => {
+  await openScan(page);
+  await upload(page, [await photo(), file("notes.pdf", "application/pdf")]);
+  await button(page, "Close message").click();
+  await expect(page.getByRole("heading", { name: "Covers" })).toBeFocused();
+
+  await button(page, "Retake cover 1").click();
+  await dialog(page).locator("input[type=file]").setInputFiles(file("notes.pdf", "application/pdf"));
+  await button(dialog(page), "Close message").click();
+  await expect(button(dialog(page), "Close")).toBeFocused();
+});
+
+test("the browser asks before closing only while photos are being added", async ({ page, photo }) => {
+  await holdPhotos(page);
+  await openScan(page);
+  const asked: string[] = [];
+  page.on("dialog", async (question) => {
+    asked.push(question.type());
+    await question.dismiss(); // stay
+  });
+  const reload = async () => {
+    await page.reload();
+    await expect(button(page, "Camera")).toBeVisible();
+  };
+  // Browsers ask only after the user did something on the page.
+  const use = () => page.getByRole("heading", { name: "Scan" }).click();
+
+  await use();
+  await reload();
+  await upload(page, [await photo()]);
+  await expect(covers(page)).toHaveCount(1);
+  await use();
+  await reload();
+  expect(asked).toEqual([]);
+
+  await hold(page);
+  await upload(page, [await photo()]);
+  await expect(page.getByText("Adding 1 of 1")).toBeVisible();
+  await use();
+  await page.evaluate(() => location.reload());
+  await expect.poll(() => asked).toEqual(["beforeunload"]);
+  // Inside the app nothing is lost, so nothing is asked.
+  await page.getByRole("navigation").getByRole("link", { name: "Catalog" }).click();
+  await expect(page).toHaveURL("/catalog");
+  await release(page);
+  await page.getByRole("navigation").getByRole("link", { name: "Scan" }).click();
+  await expect(covers(page)).toHaveCount(2);
+  await use();
+  await reload();
+  expect(asked).toEqual(["beforeunload"]);
+});
+
+test("Back during a retake closes the camera", async ({ page, photo }) => {
+  await watchCamera(page);
+  await signIn(page);
+  await page.goto("/catalog");
+  await page.getByRole("navigation").getByRole("link", { name: "Scan" }).click();
+  await upload(page, [await photo({ width: 300, height: 400 })]);
+  await button(page, "Retake cover 1").click();
+  await expect(button(dialog(page), "Capture")).toBeEnabled();
+  await page.goBack();
+  await expect(page).toHaveURL("/catalog");
+  await expect.poll(() => tracks(page)).toEqual(["ended"]);
+  await page.goForward();
+  await expect(covers(page)).toHaveCount(1);
+  await expect(dialog(page)).toHaveCount(0);
+  expect(await widths(page)).toEqual([300]);
+});
+
+test("a key press right after the camera closes works", async ({ page }) => {
+  await openScan(page);
+  await openCamera(page);
+  await button(dialog(page), "Done").press("Enter");
+  await expect(button(page, "Camera")).toBeFocused();
+  await page.getByRole("button", { name: "Upload" }).focus();
+  const chooser = page.waitForEvent("filechooser", { timeout: 2000 });
+  await page.keyboard.press("Enter");
+  await chooser;
+});
+
+test("two uploads over the limit count every cover that was not added", async ({ page, photo }) => {
+  await holdPhotos(page);
+  await openScan(page);
+  const one = await photo({ width: 60, height: 80 });
+  await upload(page, several(one, 29));
+  await expect(covers(page)).toHaveCount(29);
+  await hold(page);
+  await upload(page, several(one, 2)); // one fits, one does not
+  await upload(page, several(one, 1)); // does not fit
+  await release(page);
+  await expect(page.getByText(/Adding/)).toHaveCount(0);
+
+  await expect(page.getByRole("alert").filter({ hasText: "not added" })).toHaveText(
+    "A batch holds 30. 2 covers were not added.",
+  );
 });
