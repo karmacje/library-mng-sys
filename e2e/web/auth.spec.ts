@@ -162,6 +162,43 @@ test("not the owner", async ({ page }) => {
   await expect(page).toHaveURL("/");
 });
 
+test("an account that is not confirmed is never stored or shown in another tab", async ({ page, context }) => {
+  const other = await context.newPage();
+  await startDemo(other);
+  await other.goto("/scan");
+  await expect(button(other, "Leave demo")).toBeVisible();
+
+  await mockAuth(page);
+  let answer = () => {};
+  const held = new Promise<void>((resolve) => (answer = resolve));
+  allowConsole(page, /status of 403/);
+  const error = { code: "unauthenticated", message: "No.", action: "sign_in" };
+  await page.route(TAXONOMY, async (route) => {
+    // Also from the demo, the account's own token is what gets confirmed.
+    expect(route.request().headers().authorization).toBe("Bearer owner-token");
+    await held;
+    await route.fulfill({ status: 403, json: { request_id: OWNER_ID, error } });
+  });
+  await page.goto("/");
+  await button(page, "Sign in").click();
+  const asked = page.waitForRequest(TAXONOMY);
+  await send(page);
+  await asked;
+  expect(await stored(page)).toBeNull(); // closing the page now leaves nobody signed in
+  answer();
+  await expect(form(page).getByRole("alert")).toContainText("This account is not the owner.");
+  expect(await stored(page)).toBeNull();
+  await expect(button(other, "Leave demo")).toBeVisible();
+  await other.reload();
+  await expect(button(other, "Leave demo")).toBeVisible();
+
+  // The owner is confirmed: the other tab follows.
+  await page.unroute(TAXONOMY);
+  await send(page);
+  await expect(button(page, "Sign out")).toBeVisible();
+  await expect(button(other, "Sign out")).toBeVisible();
+});
+
 test("expiry keeps the batch", async ({ page }) => {
   await signIn(page);
   await seedBatch(page, batch());
@@ -232,9 +269,20 @@ test("sign out asks when only the next batch has books", async ({ page }) => {
 test("sign out without a batch does not ask", async ({ page }) => {
   await signIn(page);
   await page.goto("/catalog");
-  await button(page, "Sign out").click();
+  await button(page, "Sign out").dblclick();
   await expect(page).toHaveURL("/");
-  expect(await stored(page)).toBeNull();
+  expect(await page.evaluate(() => Object.keys(localStorage))).toEqual([]);
+});
+
+test("the demo can be tried after signing out without a connection", async ({ page, context }) => {
+  await signIn(page);
+  await page.goto("/catalog");
+  await expect(button(page, "Sign out")).toBeVisible();
+  allowConsole(page, /ERR_INTERNET_DISCONNECTED/);
+  await context.setOffline(true);
+  await button(page, "Sign out").click();
+  await button(page, "Try demo").click();
+  await expect(button(page, "Leave demo")).toBeVisible();
 });
 
 test("sign out also ends the other tabs", async ({ page, context }) => {

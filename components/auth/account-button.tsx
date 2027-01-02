@@ -1,12 +1,12 @@
 "use client";
 
-import { useState } from "react";
+import { useRef, useState } from "react";
 
 import { Button } from "@/components/ui/button";
 import { Dialog } from "@/components/ui/dialog";
 import { Icon } from "@/components/ui/icons";
 import { menuItem } from "@/components/ui/menu-item";
-import { loadState } from "@/lib/drafts";
+import { readState } from "@/lib/drafts";
 import { signOut, useMode, useOwnerKey } from "@/lib/session";
 import { useBatch } from "@/lib/use-batch";
 
@@ -17,7 +17,7 @@ export function AccountButton() {
 
 function SignOut() {
   const ownerKey = useOwnerKey();
-  const { state, ready, locked, clear } = useBatch();
+  const { state, ready, locked, broken, clear } = useBatch();
   const [asking, setAsking] = useState(false);
 
   async function leave() {
@@ -28,8 +28,8 @@ function SignOut() {
 
   async function ask() {
     // The batch may not have been read yet, or it is open in another tab: then look at what is stored.
-    const batches = ready && !locked ? state : await loadState(ownerKey!).catch(() => null);
-    if (batches?.current.rows.length || batches?.next?.rows.length) setAsking(true);
+    const batches = ready && !locked ? state : await readState(ownerKey!).catch(() => null);
+    if (broken || batches?.current.rows.length || batches?.next?.rows.length) setAsking(true);
     else await leave();
   }
 
@@ -53,8 +53,18 @@ function SignOut() {
 }
 
 function MenuButton({ label, onClick }: { label: string; onClick: () => unknown }) {
+  const running = useRef(false);
+  async function click() {
+    if (running.current) return; // the second tap of a double tap
+    running.current = true;
+    try {
+      await onClick();
+    } finally {
+      running.current = false;
+    }
+  }
   return (
-    <button type="button" onClick={() => void onClick()} className={menuItem}>
+    <button type="button" onClick={click} className={menuItem}>
       <span className="px-4 py-0.5 md:p-0">
         <Icon name="account" />
       </span>

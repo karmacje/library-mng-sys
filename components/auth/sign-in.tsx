@@ -28,6 +28,7 @@ export function SignIn({ open, onClose, onDone }: SignInProps) {
   const attempt = useRef(0);
 
   function close() {
+    attempt.current++; // An error that comes later belongs to a form that is gone.
     setFailure(null);
     onClose();
   }
@@ -36,14 +37,14 @@ export function SignIn({ open, onClose, onDone }: SignInProps) {
     event.preventDefault();
     if (busy) return;
     const form = new FormData(event.currentTarget);
-    attempt.current++;
+    const mine = ++attempt.current;
     setBusy(true);
     setFailure(null);
     try {
       const confirm = () => api("/api/taxonomy");
       if (await signIn(String(form.get("email")), String(form.get("password")), confirm)) onDone();
     } catch (error) {
-      setFailure({ attempt: attempt.current, text: inWords(error) });
+      if (mine === attempt.current) setFailure({ attempt: mine, text: inWords(error) });
     } finally {
       setBusy(false);
     }

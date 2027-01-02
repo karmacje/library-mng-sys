@@ -1,6 +1,6 @@
 "use client";
 
-import { useRouter } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 
 import { SignIn } from "@/components/auth/sign-in";
@@ -12,6 +12,7 @@ import { canSignIn, startDemo, useMode } from "@/lib/session";
 export function Welcome() {
   const mode = useMode();
   const router = useRouter();
+  const path = usePathname();
   const [signingIn, setSigningIn] = useState(false);
   useEffect(() => {
     if (mode === "owner") router.replace("/scan");
@@ -19,7 +20,8 @@ export function Welcome() {
 
   function tryDemo() {
     startDemo();
-    router.push("/scan");
+    // Shown in place of another page without a connection: that page then shows the demo.
+    if (path === "/" || navigator.onLine) router.push("/scan");
   }
 
   return (
