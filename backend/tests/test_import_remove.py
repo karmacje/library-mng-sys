@@ -70,13 +70,14 @@ def test_remove(owner, admin):
         "copies": 6 + 3 + 7,
         "edited": 2,
         "scanned": 2,
+        "later": True,
     }
+    assert found[0]["later"] is False
 
     before = admin.execute("select * from books where title = 'Oaks'").fetchall()
     reply = imported(remove(owner, first))
-    # The 7 of Oaks, the 3 of Elm, and 2 of Fir, which keeps one.
-    assert reply == {"books": 1, "copies": 7 + 3 + 2, "kept": 2}
-    left = [("Before", 1), ("Elm", 3), ("Fir", 1), ("Other", 1), ("Yew", 1)]
+    assert reply == {"books": 1, "copies": 7, "kept": 2}
+    left = [("Before", 1), ("Elm", 6), ("Fir", 3), ("Other", 1), ("Yew", 1)]
     assert titles(admin) == left
     assert photos(owner)["Elm"] == [path(photo), path(other)]
     assert [item["id"] for item in listed(owner)] == [second]
@@ -89,16 +90,10 @@ def test_remove(owner, admin):
     error = refused(send(owner, FILE, MANGA, import_id=first), 422, "invalid_input")
     assert "was removed" in error["message"]
 
-    record = "select before_record from history where action = 'import_removed'"
-    kept = admin.execute(record).fetchone()[0]["kept"]
-    assert sorted(kept, key=lambda book: book["copies"]) == [
-        {"id": ids["Fir"], "copies": 3},
-        {"id": ids["Elm"], "copies": 6},
-    ]
     # By hand, as the migration says.
     admin.execute(
         "insert into books select b.* from history h, jsonb_populate_recordset("
-        "null::books, h.before_record -> 'books') b where h.action = 'import_removed'"
+        "null::books, h.before_record) b where h.action = 'import_removed'"
     )
     assert admin.execute("select * from books where title = 'Oaks'").fetchall() == before
 
@@ -116,6 +111,30 @@ def test_import_again(owner, admin):
     for id in admin.execute("select id from books").fetchall():
         owner.delete(f"/api/books/{id[0]}")
     assert listed(owner) == []
+
+
+def test_no_copies_are_lost(owner, admin):
+    """Import, scan, remove, and import the same file again."""
+    first = str(uuid4())
+    imported(send(owner, FILE, MANGA, import_id=first))
+    save(owner, scan("Elm", copies=2), scan("Fir"))
+    before = books(admin)
+    assert titles(admin) == [("Ash", 2), ("Elm", 5), ("Fir", 5), ("Oak", 5), ("Yew", 6)]
+    assert imported(remove(owner, first)) == {"books": 3, "copies": 13, "kept": 2}
+    assert titles(admin) == [("Elm", 5), ("Fir", 5)]
+    assert imported(send(owner, FILE, MANGA)) == {"books": 3, "copies": 13, "in_catalog": 2}
+    assert books(admin) == before
+
+
+def test_later(owner):
+    """Another import that added nothing counts too: its books belong to the first one."""
+    first, second = str(uuid4()), str(uuid4())
+    imported(send(owner, FILE, MANGA, import_id=first))
+    assert [item["later"] for item in listed(owner)] == [False]
+    assert imported(send(owner, FILE, MANGA, import_id=second))["books"] == 0
+    assert [(item["id"], item["later"]) for item in listed(owner)] == [(first, True)]
+    assert imported(remove(owner, second)) == {"books": 0, "copies": 0, "kept": 0}
+    assert [(item["id"], item["later"]) for item in listed(owner)] == [(first, False)]
 
 
 def test_refused(owner, demo, stranger, admin):
@@ -141,12 +160,10 @@ def test_speed(owner, owner_db, admin):
     first = str(uuid4())
     owner_db.rpc("import_books", {"p_import": first, "p_items": items})
     admin.execute(
-        "with scanned as (update books set copies = 3 where title like '%%7' or title like '%%8'"
-        " returning id), receipt as (insert into receipts (library_id, receipt, actor, book_id)"
-        " select %(library)s, gen_random_uuid(), %(owner)s, id from scanned)"
-        " insert into history (library_id, actor, action, before_record) select %(library)s,"
-        " %(owner)s, 'copies_added', jsonb_build_object('id', id, 'copies', 2) from scanned",
-        {"library": pg.LIBRARY, "owner": pg.OWNER},
+        "insert into receipts (library_id, receipt, actor, book_id)"
+        " select library_id, gen_random_uuid(), %s, id from books"
+        " where title like '%%7' or title like '%%8'",
+        (pg.OWNER,),
     )
     started = time.monotonic()
     [item] = listed(owner)
@@ -154,5 +171,5 @@ def test_speed(owner, owner_db, admin):
     started = time.monotonic()
     reply = imported(remove(owner, first))
     assert time.monotonic() - started < 5
-    assert reply == {"books": 8000, "copies": 20_000, "kept": 2000}
-    assert admin.execute("select count(*), sum(copies) from books").fetchone() == (2000, 2000)
+    assert reply == {"books": 8000, "copies": 16_000, "kept": 2000}
+    assert admin.execute("select count(*), sum(copies) from books").fetchone() == (2000, 4000)

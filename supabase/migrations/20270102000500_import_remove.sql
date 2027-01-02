@@ -1,7 +1,8 @@
 -- An import can be seen and removed again.
 
--- {"items": [{id,created_at,books,copies,edited,scanned}]}, newest first. The numbers are what is there
--- now. An import that is removed or has no Books left is not listed.
+-- {"items": [{id,created_at,books,copies,edited,scanned,later}]}, newest first. The numbers are what is
+-- there now. `later`: another file was imported after it and not removed, also one that added nothing.
+-- An import that is removed or has no Books left is not listed.
 create function public.list_imports() returns jsonb
 language sql stable security invoker set search_path = '' as $$
   -- Each list once, and not again for each of 10,000 Books.
@@ -12,26 +13,30 @@ language sql stable security invoker set search_path = '' as $$
   ), removed as materialized (
     select after_record ->> 'import_id' as id from public.history where action = 'import_removed'
   ), import as materialized (
-    select id, created_at, after_record -> 'book_ids' as book_ids from public.history
+    select id, created_at, after_record -> 'book_ids' as book_ids,
+      created_at < max(created_at) over () as later
+    from public.history
     where action = 'imported' and id::text not in (select id from removed)
   ), found as (
     select h.id, h.created_at, count(*) as books, sum(b.copies) as copies,
       count(*) filter (where b.id::text in (select id from changed)) as edited,
-      count(*) filter (where b.id in (select book_id from scanned)) as scanned
+      count(*) filter (where b.id in (select book_id from scanned)) as scanned,
+      h.later
     from import h
     cross join lateral jsonb_array_elements_text(h.book_ids) as i(id)
     join public.books b on b.id = i.id::uuid
-    group by h.id, h.created_at
+    group by h.id, h.created_at, h.later
   )
   select jsonb_build_object('items',
     coalesce(jsonb_agg(to_jsonb(f) order by f.created_at desc, f.id), '[]'::jsonb)) from found f
 $$;
 
--- Deletes the Books that an import added. One that was scanned since (it has a receipt) stays, without
--- the copies of the file. Output {books,copies,kept}: what is gone, and how many Books stay.
+-- Deletes the Books that an import added. One that was scanned since (it has a receipt) stays as it is:
+-- another import leaves it alone, so copies that are taken away here would never come back.
+-- Output {books,copies,kept}: the deleted Books and their copies, and how many Books stay.
 -- A second call changes nothing and gives the first reply.
 -- To undo it by hand: insert into public.books select b.* from public.history h, jsonb_populate_recordset(
--- null::public.books, h.before_record -> 'books') b where h.id = ...; `kept` has the old copies.
+-- null::public.books, h.before_record) b where h.id = '<the history row import_removed>';
 create function public.remove_import(p_import uuid) returns jsonb
 language plpgsql security definer set search_path = '' as $$
 declare
@@ -52,43 +57,18 @@ begin
   if not found then raise exception 'import missing' using errcode = 'LK002'; end if;
 
   with mine as materialized (
-    select b.id, b.copies, exists (select 1 from public.receipts r where r.book_id = b.id) as scanned
+    select b.id, exists (select 1 from public.receipts r where r.book_id = b.id) as scanned
     from jsonb_array_elements_text(ids) as i(id)
     join public.books b on b.id = i.id::uuid and b.library_id = lib
   ), gone as (
     delete from public.books b using mine m where b.id = m.id and not m.scanned returning b.*
-  ), stays as materialized (
-    -- The import gave the copies from before the first change, or the ones of now without a change.
-    -- Two copies that were added in one save have the same time, and the lower number was first.
-    -- Grouped and not joined: without statistics, a join compares every Book with every change.
-    select id, (array_agg(copies order by at, copies))[1] as from_file,
-      max(copies) filter (where at = 'infinity') as old_copies
-    from (
-      select m.id, m.copies, 'infinity'::timestamptz as at from mine m where m.scanned
-      union all
-      select (h.before_record ->> 'id')::uuid, (h.before_record ->> 'copies')::integer, h.created_at
-      from public.history h
-      where h.library_id = lib and h.action in ('copies_added', 'edited')
-        and h.before_record ->> 'id' in (select m.id::text from mine m where m.scanned)
-    ) as c
-    group by id
-  ), kept as (
-    update public.books b set copies = greatest(1, s.old_copies - s.from_file), updated_at = now()
-    from stays s where b.id = s.id
-    returning b.id, s.old_copies, b.copies
   )
   -- The whole rows. book_json for each of 10,000 Books takes longer than a second.
-  select jsonb_build_object(
-      'books', (select coalesce(jsonb_agg(to_jsonb(g)), '[]'::jsonb) from gone g),
-      'kept', (select coalesce(jsonb_agg(jsonb_build_object('id', k.id, 'copies', k.old_copies)),
-                               '[]'::jsonb) from kept k)),
+  select coalesce(jsonb_agg(to_jsonb(g)), '[]'::jsonb),
     jsonb_build_object(
-      'import_id', p_import,
-      'books', (select count(*) from gone),
-      'copies', (select coalesce(sum(g.copies), 0) from gone g)
-              + (select coalesce(sum(k.old_copies - k.copies), 0) from kept k),
-      'kept', (select count(*) from kept))
-  into old, result;
+      'import_id', p_import, 'books', count(*), 'copies', coalesce(sum(g.copies), 0),
+      'kept', (select count(*) from mine where scanned))
+  into old, result from gone g;
 
   insert into public.history (library_id, actor, action, before_record, after_record)
   values (lib, (select auth.uid()), 'import_removed', old, result);
