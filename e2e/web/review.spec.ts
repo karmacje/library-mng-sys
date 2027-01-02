@@ -249,6 +249,23 @@ test("a running retake goes on while the Catalog is open", async ({ page, reques
   await expect(row(page, 1).getByRole("button", { name: "Enlarge the photo of row 1" })).toBeVisible();
 });
 
+/** The button of the message may belong to a table that is no longer on the screen. */
+test("Try again after coming back sorts the text of now", async ({ page, request }) => {
+  await open(page, [good({ title: "One" })]);
+  allowConsole(page, /status of 503/);
+  await queueAi(request, { error: "ai_unavailable" });
+  await row(page, 1).getByRole("button", { name: "Re-sort" }).click();
+  await expect(alerts(page)).toContainText("did not answer");
+  await page.getByRole("navigation").getByRole("link", { name: "Catalog" }).click();
+  await page.getByRole("navigation").getByRole("link", { name: "Scan" }).click();
+  await row(page, 1).getByLabel("Title").fill("Two");
+  const sent = page.waitForRequest("**/api/classify");
+  await queueAi(request, { rows: [{ subgenre_id: FANTASY }] });
+  await button(page, "Try again").click();
+  expect((await sent).postDataJSON().items[0].title).toBe("Two");
+  await expect(subgenreOf(page, 1)).toHaveValue(FANTASY);
+});
+
 testBoth("duplicate decisions", async ({ page, request }) => {
   const existing = { title: "Emma", author: "", publisher: "", subgenre_id: FANTASY, copies: 2 };
   const saved = await request.post("/api/books/save", {

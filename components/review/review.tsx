@@ -236,6 +236,8 @@ function ReviewTable() {
 
   async function discard() {
     forget();
+    // The second half of a double tap still meets this button, not a cover of the next batch below it.
+    await new Promise((resolve) => setTimeout(resolve, 400));
     await clear().catch(() => {});
     showInfo("The batch was discarded.");
   }

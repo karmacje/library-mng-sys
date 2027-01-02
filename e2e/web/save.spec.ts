@@ -164,6 +164,26 @@ test("new duplicate", async ({ page, request }) => {
   ]);
 });
 
+test("a refused save is said on another screen too", async ({ page, request }) => {
+  await open(page, [good({ title: "Emma" }), good({ title: "Left out" })]);
+  await addBook(request, "Emma", 2);
+  allowConsole(page, /status of 409/);
+  await page.route(SAVE, async (route) => {
+    await new Promise((resolve) => setTimeout(resolve, 1000));
+    await route.continue();
+  });
+  // Leaving ends Undo, so the photo of the removed row goes at once.
+  await row(page, 2).getByRole("button", { name: "Remove" }).click();
+  await page.getByRole("navigation").getByRole("link", { name: "Catalog" }).click();
+  await expect.poll(() => kept(page)).toMatchObject({ rows: 1, covers: 1 });
+  await page.getByRole("navigation").getByRole("link", { name: "Scan" }).click();
+  await button(page, "Save").click();
+  await page.getByRole("navigation").getByRole("link", { name: "Catalog" }).click();
+  await expect(alerts(page)).toContainText("Nothing was saved: 1 book is already in the Catalog.");
+  await page.getByRole("navigation").getByRole("link", { name: "Scan" }).click();
+  await expect(row(page, 1)).toContainText("Already in the Catalog, 2 copies");
+});
+
 test("missing genre", async ({ page, request }) => {
   await open(page, [good({ title: "Akira" }), good({ title: "Dune", subgenreId: FANTASY })]);
   await expect(row(page, 1).getByLabel("Sub-genre")).toHaveValue(MANGA);
