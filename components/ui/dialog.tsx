@@ -10,6 +10,8 @@ type Props = {
   /** Escape or the close button. The parent decides, by setting `open`. */
   onClose: () => void;
   title: string;
+  /** For a large photo. */
+  wide?: boolean;
   children: ReactNode;
 };
 
@@ -18,7 +20,7 @@ export function Dialog({ open, ...props }: Props) {
   return open ? <OpenDialog {...props} /> : null;
 }
 
-function OpenDialog({ onClose, title, children }: Omit<Props, "open">) {
+function OpenDialog({ onClose, title, wide, children }: Omit<Props, "open">) {
   const ref = useRef<HTMLDialogElement>(null);
   const titleId = useId();
   useLayoutEffect(() => {
@@ -40,7 +42,7 @@ function OpenDialog({ onClose, title, children }: Omit<Props, "open">) {
       // A second Escape closes it without asking. In development React closes and opens it once more:
       // then it is open when this arrives.
       onClose={(event) => event.target === event.currentTarget && !event.currentTarget.open && onClose()}
-      className="m-auto max-h-[calc(100dvh-2rem)] w-[calc(100vw-2rem)] max-w-lg overflow-y-auto rounded-2xl bg-paper p-5 text-foreground shadow-xl backdrop:bg-foreground/40"
+      className={`m-auto max-h-[calc(100dvh-2rem)] w-[calc(100vw-2rem)] ${wide ? "max-w-4xl" : "max-w-lg"} overflow-y-auto rounded-2xl bg-paper p-5 text-foreground shadow-xl backdrop:bg-foreground/40`}
     >
       <div className="mb-4 flex items-start justify-between gap-4">
         <h2 id={titleId} className="min-w-0 py-2 text-lg font-semibold wrap-anywhere">
