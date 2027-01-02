@@ -8,6 +8,7 @@ import { BookList } from "@/components/catalog/book-list";
 import { Filters } from "@/components/catalog/filters";
 import { useBooks } from "@/components/catalog/use-books";
 import { useFilter } from "@/components/catalog/use-filter";
+import { usePhotos } from "@/components/catalog/use-photos";
 import { Button } from "@/components/ui/button";
 import { buttonClass } from "@/components/ui/button-class";
 import { ErrorNotice } from "@/components/ui/notice";
@@ -22,6 +23,7 @@ export function Catalog() {
   const filters = useFilter();
   const { filter, genres, known, change } = filters;
   const { page, error, current, loading, reload } = useBooks(source, known ? filter : null);
+  const photos = usePhotos(page?.items);
   const [open, setOpen] = useState<Book | null>(null);
   const summary = useRef<HTMLDivElement>(null);
 
@@ -79,7 +81,7 @@ export function Catalog() {
         {page && (page.total > 0 || !loading) && (
           <div aria-busy={loading} className={`grid gap-4 ${loading ? "opacity-60 transition-opacity delay-200" : ""}`}>
             {page.total > 0 ? (
-              <BookList books={page.items} onOpen={setOpen} />
+              <BookList books={page.items} photos={photos} onOpen={setOpen} />
             ) : filtered ? (
               <NoMatch filter={filter} genres={genres} onClear={() => change({ q: "", genre_id: undefined, subgenre_id: undefined })} />
             ) : (
@@ -102,6 +104,7 @@ export function Catalog() {
           key={open.id}
           book={open}
           source={source}
+          photos={photos}
           onClose={() => setOpen(null)}
           onChanged={changed}
         />

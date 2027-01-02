@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { newRow, type Row } from "@/lib/batch";
 import type { Filter } from "@/lib/catalog-source";
 import { demoCatalog, saveDemoRows, withDemoBooks } from "@/lib/demo-catalog";
-import { deleteAll } from "@/lib/drafts";
+import { database, deleteAll } from "@/lib/drafts";
 import type { ClassifyItem, Genre } from "@/lib/types";
 
 const genre = (id: string, name: string, ...subgenres: [string, string][]): Genre => ({
@@ -77,6 +77,15 @@ describe("same rules", () => {
     const now = demoCatalog([genre("g1", "Novels", ["fantasy", "Magic"])]);
     const { items } = await now.list({});
     expect(items.map((book) => [book.genre, book.subgenre])).toEqual([["Novels", "Magic"], ["Fiction", "Crime"]]);
+  });
+
+  test("no photos, also in Books from before there were any", async () => {
+    await save(row("Dune"));
+    const db = await database();
+    const { id, receipts, books } = (await db.get("demo_books", "catalog"))!;
+    const old = books.map((book) => ({ ...book, photos: undefined as unknown as string[] }));
+    await db.put("demo_books", { id, receipts, books: old });
+    expect((await bookOf("Dune")).photos).toEqual([]);
   });
 
   test("edit", async () => {

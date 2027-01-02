@@ -12,6 +12,8 @@ export type Book = BookText & {
   genre: string;
   subgenre_id: string;
   subgenre: string;
+  /** Paths in Storage, oldest first. */
+  photos: string[];
 };
 
 export type Usage = { input_tokens: number; output_tokens: number };
@@ -46,6 +48,8 @@ export type SaveItem = BookText & {
   subgenre_id: string;
   copies: number;
   duplicate_action: "add_copy" | null;
+  /** The photo is in Storage. */
+  photo?: boolean;
 };
 export type SaveResult = {
   receipt: string;

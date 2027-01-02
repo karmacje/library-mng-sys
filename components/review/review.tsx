@@ -16,6 +16,7 @@ import { deletePhotos } from "@/lib/drafts";
 import { ApiError, explain, toApiError } from "@/lib/errors";
 import { prepare } from "@/lib/images";
 import { useMessages } from "@/lib/messages";
+import { uploadPhotos } from "@/lib/photos";
 import { isUnclear, saveRows } from "@/lib/save";
 import { useMode, useOwnerKey } from "@/lib/session";
 import { useTaxonomy } from "@/lib/taxonomy";
@@ -31,7 +32,7 @@ export function Review() {
 }
 
 function ReviewTable() {
-  const { state, dispatch, stored, putPhoto, clear } = useBatch();
+  const { state, dispatch, stored, getPhoto, putPhoto, clear } = useBatch();
   const { id: batchId, rows, phase } = state.current;
   const { genres, reload } = useTaxonomy();
   const { showError, showInfo } = useMessages();
@@ -186,11 +187,16 @@ function ReviewTable() {
   async function send(again: boolean) {
     const sent = toSave(rows);
     await runAlone({ batchId, rowId: null, words: `Saving ${count(sent.length, "book")}…` }, async () => {
-      let save = () => saveRows(sent);
+      let save: () => Promise<SaveResult[]>;
+      let lost = 0;
       try {
         if (mode === "demo") {
           const list = genres ?? (await reload());
           save = () => saveDemoRows(sent, list);
+        } else {
+          const photos = await uploadPhotos(sent, getPhoto);
+          lost = sent.length - photos.length;
+          save = () => saveRows(sent, photos);
         }
         await stored(); // Last: it fails once the demo was left, and then nothing may be written any more.
       } catch (error) {
@@ -204,7 +210,8 @@ function ReviewTable() {
         return refused(error, again);
       }
       window.dispatchEvent(new Event(BOOKS_SAVED));
-      await leave(savedWords(sent, results));
+      const words = savedWords(sent, results);
+      await leave(lost ? `${words} ${count(lost, "photo")} could not be kept.` : words);
     }).catch(showError);
   }
 

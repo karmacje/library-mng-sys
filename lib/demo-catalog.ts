@@ -53,8 +53,11 @@ function placeOf(subgenreId: string | null, genres: Genre[]) {
   return null;
 }
 
-/** With the names of now. A genre that the owner deleted since then keeps the name it had. */
-const named = (book: Book, genres: Genre[]): Book => ({ ...book, ...placeOf(book.subgenre_id, genres) });
+/**
+ * With the names of now. A genre that the owner deleted since then keeps the name it had.
+ * The demo keeps no photos, and Books from before there were any do not say so.
+ */
+const named = (book: Book, genres: Genre[]): Book => ({ ...book, ...placeOf(book.subgenre_id, genres), photos: [] });
 
 const conflict = (items: unknown[]) => new ApiError("duplicate", "", undefined, null, items, 409);
 const refused = (code: "not_found" | "invalid_input", status: number) =>
@@ -88,7 +91,7 @@ export const saveDemoRows = (rows: Row[], genres: Genre[]): Promise<SaveResult[]
       if (!book) {
         const place = placeOf(subgenreId, genres);
         if (!place) throw refused("not_found", 404);
-        book = { id: crypto.randomUUID(), ...text, copies, ...place };
+        book = { id: crypto.randomUUID(), ...text, copies, ...place, photos: [] };
         books.push(book);
       } else if (action === "add_copy") book.copies += copies;
       else undecided.push({ receipt, book });

@@ -2,6 +2,8 @@
 
 import { type FormEvent, useEffect, useId, useRef, useState } from "react";
 
+import { LargePhotos } from "@/components/catalog/book-photos";
+import type { PhotoLinks } from "@/components/catalog/use-photos";
 import { Button } from "@/components/ui/button";
 import { Dialog } from "@/components/ui/dialog";
 import { Field } from "@/components/ui/field";
@@ -9,6 +11,7 @@ import { ErrorNotice, Notice } from "@/components/ui/notice";
 import type { CatalogSource } from "@/lib/catalog-source";
 import { ApiError, toApiError } from "@/lib/errors";
 import { useMessages } from "@/lib/messages";
+import { removePhotos } from "@/lib/photos";
 import { useTaxonomy } from "@/lib/taxonomy";
 import type { Book, BookChanges } from "@/lib/types";
 
@@ -51,13 +54,14 @@ function compare(book: Book, form: Form): { changes: BookChanges; problems: Prob
 type Props = {
   book: Book;
   source: CatalogSource;
+  photos: PhotoLinks;
   onClose: () => void;
   /** The Catalog is different now, as `message` says. May come after `onClose`. */
   onChanged: (message: string) => void;
 };
 
 /** All fields of one Book, with **Save** and **Delete**. */
-export function BookDialog({ book, source, onClose, onChanged }: Props) {
+export function BookDialog({ book, source, photos, onClose, onChanged }: Props) {
   const { genres, reload: reloadGenres } = useTaxonomy();
   const { showError } = useMessages();
   const formId = useId();
@@ -136,8 +140,14 @@ export function BookDialog({ book, source, onClose, onChanged }: Props) {
 
   async function remove() {
     setRemoving(true);
+    const drop = () => void removePhotos(book.photos);
+    const removal = () =>
+      source.remove(book.id).then(drop, (error) => {
+        if (toApiError(error).code === "not_found") drop(); // Maybe by an earlier try, whose answer was lost.
+        throw error;
+      });
     try {
-      await send(() => source.remove(book.id), "The book is deleted.");
+      await send(removal, "The book is deleted.");
     } catch (error) {
       setNotRemoved(error as ApiError);
       setAsking(true); // Whoever closed the question while it was being sent sees it again, with the error.
@@ -164,6 +174,7 @@ export function BookDialog({ book, source, onClose, onChanged }: Props) {
     <>
       <Dialog open onClose={onClose} title="Edit book">
         <div className="grid gap-4">
+          {book.photos.length > 0 && <LargePhotos paths={book.photos} photos={photos} />}
           <form id={formId} ref={formRef} noValidate onSubmit={submit} className="grid gap-4">
             {TEXTS.map(({ name, label }) => (
               <Field key={name} label={label} error={shown[name]}>
@@ -247,6 +258,10 @@ function twinCopies(error: ApiError) {
   return twin?.book ? `, with ${copiesOf(twin.book.copies)}` : "";
 }
 
+function photosOf({ photos }: Book) {
+  return photos.length ? ` and ${photos.length === 1 ? "1 photo" : `${photos.length} photos`}` : "";
+}
+
 type DeleteProps = {
   book: Book;
   removing: boolean;
@@ -262,7 +277,7 @@ function DeleteDialog({ book, removing, error, onClose, onRetry, onDelete }: Del
       <div className="grid gap-4">
         <div>
           <p className="line-clamp-4 font-medium wrap-anywhere">{book.title}</p>
-          <p className="mt-1">{`${copiesOf(book.copies)} will be removed from the Catalog. This cannot be undone.`}</p>
+          <p className="mt-1">{`${copiesOf(book.copies)}${photosOf(book)} will be removed from the Catalog. This cannot be undone.`}</p>
         </div>
         {error && <ErrorNotice error={error} onAction={onRetry} />}
         <div className="flex flex-wrap justify-end gap-3">

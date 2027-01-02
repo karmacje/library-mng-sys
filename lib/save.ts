@@ -3,7 +3,7 @@ import type { Row } from "@/lib/batch";
 import { ApiError } from "@/lib/errors";
 import type { SaveItem, SaveResult } from "@/lib/types";
 
-const toItem = (row: Row): SaveItem => ({
+const toItem = (row: Row, photo: boolean): SaveItem => ({
   receipt: row.receipt,
   title: row.title,
   author: row.author,
@@ -11,11 +11,15 @@ const toItem = (row: Row): SaveItem => ({
   subgenre_id: row.subgenreId!, // A row without one blocks the save.
   copies: row.copies,
   duplicate_action: row.action === "add_copy" ? "add_copy" : null,
+  photo,
 });
 
-/** Saves the rows, all or none, and gives the result of each receipt. Throws an ApiError. */
-export async function saveRows(rows: Row[]): Promise<SaveResult[]> {
-  const body = { request_id: crypto.randomUUID(), items: rows.map(toItem) };
+/**
+ * Saves the rows, all or none, and gives the result of each receipt. Throws an ApiError.
+ * `photos`: the receipts whose photo was uploaded.
+ */
+export async function saveRows(rows: Row[], photos: string[]): Promise<SaveResult[]> {
+  const body = { request_id: crypto.randomUUID(), items: rows.map((row) => toItem(row, photos.includes(row.receipt))) };
   return (await api<{ items: SaveResult[] }>("/api/books/save", { body })).items;
 }
 
