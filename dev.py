@@ -102,6 +102,8 @@ def main() -> int:
     print("\nOpen http://localhost:3000. Stop with Ctrl+C.")
     print("The API prints one line per request: ms= is the time it took, code= the error.\n")
     api = [sys.executable, "-m", "uvicorn", "app.main:app", "--reload", "--reload-dir", "app"]
+    # The default of 5 s can close a connection just as the site uses it again: a 500 now and then.
+    api += ["--timeout-keep-alive", "120"]
     site = [shutil.which("node") or "node", "node_modules/next/dist/bin/next", "dev"]
     running = []
     try:

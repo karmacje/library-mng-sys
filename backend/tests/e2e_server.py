@@ -76,4 +76,6 @@ async def slow(request: Request, seconds: float = 0) -> dict[str, int]:
 
 
 if __name__ == "__main__":
-    uvicorn.run(app, host="127.0.0.1", port=int(os.environ.get("E2E_PORT", "8123")))
+    port = int(os.environ.get("E2E_PORT", "8123"))
+    # The default of 5 s can close a connection just as the site uses it again: a 500 now and then.
+    uvicorn.run(app, host="127.0.0.1", port=port, timeout_keep_alive=120)
