@@ -39,18 +39,20 @@ export function Catalog() {
     if (document.activeElement === document.body) summary.current?.focus({ preventScroll: true });
   }, [page]);
 
-  function changed(book: Book, message: string) {
-    setOpen((now) => (now === book ? null : now));
+  function changed(message: string) {
     showInfo(message);
     wasChanged.current = true;
     reload().catch(() => {}); // It is in `error`.
   }
 
-  async function exportCsv() {
+  // For a second try: the message with its button may still be there after the filter has changed.
+  const latest = useRef(filter);
+  useEffect(() => void (latest.current = filter));
+  async function exportCsv(now: Filter) {
     try {
-      saveFile(await source.exportCsv!(filter), "catalog.csv");
+      saveFile(await source.exportCsv!(now), "catalog.csv");
     } catch (reason) {
-      showError(reason, exportCsv);
+      showError(reason, () => exportCsv(latest.current));
     }
   }
 
@@ -68,7 +70,7 @@ export function Catalog() {
             {status({ known, loading, page, error: !!error, filtered })}
           </p>
           {source.exportCsv && known && !!page?.total && (
-            <Button variant="secondary" onClick={exportCsv}>
+            <Button variant="secondary" onClick={() => exportCsv(filters.search())}>
               Export CSV
             </Button>
           )}
@@ -101,7 +103,7 @@ export function Catalog() {
           book={open}
           source={source}
           onClose={() => setOpen(null)}
-          onChanged={(message) => changed(open, message)}
+          onChanged={changed}
         />
       )}
     </div>

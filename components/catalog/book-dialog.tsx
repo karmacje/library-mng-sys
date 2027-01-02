@@ -1,6 +1,6 @@
 "use client";
 
-import { type FormEvent, useEffect, useId, useRef, useState } from "react";
+import { type FormEvent, type RefObject, useEffect, useId, useRef, useState } from "react";
 
 import { Button } from "@/components/ui/button";
 import { Dialog } from "@/components/ui/dialog";
@@ -48,11 +48,21 @@ function compare(book: Book, form: Form): { changes: BookChanges; problems: Prob
   return { changes, problems };
 }
 
+/** True once the dialog that uses this is gone. A request can end later than that. */
+function useClosed(): RefObject<boolean> {
+  const closed = useRef(false);
+  useEffect(() => {
+    closed.current = false;
+    return () => void (closed.current = true);
+  }, []);
+  return closed;
+}
+
 type Props = {
   book: Book;
   source: CatalogSource;
   onClose: () => void;
-  /** The Catalog is different now, as `message` says. Also called after the dialog was closed. */
+  /** The Catalog is different now, as `message` says. May come after `onClose`. */
   onChanged: (message: string) => void;
 };
 
@@ -74,31 +84,37 @@ export function BookDialog({ book, source, onClose, onChanged }: Props) {
   const [failed, setFailed] = useState<ApiError | null>(null);
   const [asking, setAsking] = useState(false);
 
-  const closed = useRef(false);
-  useEffect(() => {
-    closed.current = false;
-    return () => void (closed.current = true);
-  }, []);
+  const closed = useClosed();
 
   const { changes, problems } = compare(book, form);
   const shown = tried ? problems : {};
   const set = (name: keyof Form, value: string) => !saving && setForm((now) => ({ ...now, [name]: value }));
 
   /**
-   * Sends one change. Throws an ApiError that this dialog then shows. Whoever closed the dialog while it was being
-   * sent hears about it at the top of the page.
+   * Sends one change. Throws an ApiError for the dialog that asked. When that one was closed in the meantime,
+   * the error is told at the top of the page instead.
    */
-  async function send(work: () => Promise<unknown>, done: string, gone = "This book was deleted."): Promise<void> {
+  async function send(
+    askerClosed: RefObject<boolean>,
+    work: () => Promise<unknown>,
+    done: string,
+    gone = "This book was deleted.",
+  ): Promise<void> {
+    // The same Book may be open again by now: that dialog, with what was typed there, is left alone.
+    const finish = (message: string) => {
+      if (!closed.current) onClose();
+      onChanged(message);
+    };
     try {
       await work();
     } catch (reason) {
       const error = toApiError(reason);
-      if (error.code === "not_found") return onChanged(gone);
-      if (!closed.current) throw error;
-      if (error.code !== "duplicate") return showError(error, () => send(work, done, gone));
+      if (error.code === "not_found") return finish(gone);
+      if (!askerClosed.current) throw error;
+      if (error.code !== "duplicate") return showError(error, () => send(askerClosed, work, done, gone));
       return showError(new ApiError("invalid_input", "Your changes were not saved: this book is already in the Catalog."));
     }
-    onChanged(done);
+    finish(done);
   }
 
   async function save() {
@@ -109,14 +125,14 @@ export function BookDialog({ book, source, onClose, onChanged }: Props) {
     setSaving(true);
     try {
       // The server says `not_found` for a missing genre too, and not which of the two it was.
-      if (!changes.subgenre_id) await send(() => source.edit(book.id, changes), "Your changes are saved.");
+      if (!changes.subgenre_id) await send(closed, () => source.edit(book.id, changes), "Your changes are saved.");
       else {
         const edit = () =>
           source.edit(book.id, changes).catch((error) => {
             if (toApiError(error).code === "not_found") reloadGenres().catch(() => {});
             throw error;
           });
-        await send(edit, "Your changes are saved.", "This book or its new genre was deleted.");
+        await send(closed, edit, "Your changes are saved.", "This book or its new genre was deleted.");
       }
     } catch (error) {
       setFailed(error as ApiError);
@@ -203,7 +219,7 @@ export function BookDialog({ book, source, onClose, onChanged }: Props) {
         <DeleteDialog
           book={book}
           onClose={() => setAsking(false)}
-          remove={() => send(() => source.remove(book.id), "The book is deleted.")}
+          remove={(askerClosed) => send(askerClosed, () => source.remove(book.id), "The book is deleted.")}
         />
       )}
     </>
@@ -215,10 +231,16 @@ function twinCopies(error: ApiError) {
   return twin?.book ? `, with ${copiesOf(twin.book.copies)}` : "";
 }
 
-type DeleteProps = { book: Book; onClose: () => void; remove: () => Promise<void> };
+type DeleteProps = { book: Book; onClose: () => void; remove: (askerClosed: RefObject<boolean>) => Promise<void> };
 
 function DeleteDialog({ book, onClose, remove }: DeleteProps) {
   const [failed, setFailed] = useState<ApiError | null>(null);
+  const [removing, setRemoving] = useState(false);
+  const closed = useClosed();
+  const send = () => {
+    setRemoving(true);
+    return remove(closed).finally(() => setRemoving(false));
+  };
   return (
     <Dialog open onClose={onClose} title="Delete this book?">
       <div className="grid gap-4">
@@ -226,16 +248,18 @@ function DeleteDialog({ book, onClose, remove }: DeleteProps) {
           <p className="line-clamp-4 font-medium wrap-anywhere">{book.title}</p>
           <p className="mt-1">{`${copiesOf(book.copies)} will be removed from the Catalog. This cannot be undone.`}</p>
         </div>
-        {failed && <ErrorNotice error={failed} onAction={remove} />}
+        {failed && <ErrorNotice error={failed} onAction={send} />}
         <div className="flex flex-wrap justify-end gap-3">
-          <Button variant="secondary" onClick={onClose}>
+          {/* Too late once it is sent. */}
+          <Button variant="secondary" disabled={removing} onClick={onClose}>
             Cancel
           </Button>
           <Button
             variant="danger"
+            busy={removing}
             onClick={() => {
               setFailed(null);
-              return remove().catch(setFailed);
+              return send().catch(setFailed);
             }}
           >
             Delete

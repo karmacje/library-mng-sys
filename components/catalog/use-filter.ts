@@ -70,11 +70,14 @@ export function useFilter() {
 
   const setText = (text: string) => setBox((now) => ({ ...now, text }));
 
-  /** Searches for what is in the box. */
+  /** Searches for what is in the box, now. Returns the filter with it. */
   const search = () => {
     const now = current();
     const q = box.text.trim();
-    if (q !== now.q) write({ ...now, q, page: 1 }, { replace: box.typing, typing: true });
+    if (q === now.q) return now;
+    const next = { ...now, q, page: 1 };
+    write(next, { replace: box.typing, typing: true });
+    return next;
   };
   const searchLater = useEffectEvent(search);
   useEffect(() => {
