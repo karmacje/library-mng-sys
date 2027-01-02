@@ -221,8 +221,10 @@ export class BatchStore {
   addPhotos = (files: Blob[]): Promise<void> => {
     const { run } = this;
     if (!run) return Promise.resolve();
-    const { done, total } = this.shown.adding ?? { done: 0, total: 0 };
-    this.show({ adding: { done, total: total + files.length }, problems: [] });
+    const { adding } = this.shown;
+    // What an upload that is still running could not add must be seen too.
+    if (!adding) this.closeProblems();
+    this.show({ adding: { done: adding?.done ?? 0, total: (adding?.total ?? 0) + files.length } });
     return (this.adding = this.adding.then(() => this.addAll(files, run.signal)));
   };
 
@@ -261,7 +263,7 @@ export class BatchStore {
       problems.push(known ? `${known}: ${reason}` : reason);
     }
     if (extra) problems.push(`A batch holds ${this.limit}. ${notAdded(extra)}`);
-    if (problems.length) this.show({ problems });
+    if (problems.length) this.show({ problems: [...new Set([...this.shown.problems, ...problems])] });
   }
 
   private added(files: number) {
@@ -270,19 +272,19 @@ export class BatchStore {
   }
 
   /** Another photo for a cover of the open batch. False: nothing changed, and `problems` says why. */
-  retakePhoto = async (rowId: string, file: Blob): Promise<boolean> => {
+  retakePhoto = async (rowId: string, file: Blob, cancelled?: AbortSignal): Promise<boolean> => {
     const old = openBatch(this.state)?.rows.find((row) => row.id === rowId);
     if (!old || !this.run) return false;
     const ended = this.run.signal;
     const coverId = crypto.randomUUID();
-    this.show({ problems: [] });
+    this.closeProblems();
     try {
       const photo = await prepare(file);
-      if (ended.aborted) return false;
+      if (ended.aborted || cancelled?.aborted) return false;
       const change = (coverId: string): Action => ({ type: "retake", rowId, coverId });
       await this.place(coverId, photo, change(coverId), change(old.coverId));
     } catch (error) {
-      if (!ended.aborted) this.report(error);
+      if (!ended.aborted && !cancelled?.aborted) this.report(error);
       return false;
     }
     // The cover may have been removed or sent to the scan meanwhile.

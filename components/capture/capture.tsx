@@ -14,7 +14,9 @@ import { useBatch } from "@/lib/use-batch";
 
 /** Camera, upload and the covers of the batch that is open. */
 export function Capture() {
-  const { locked, broken, tryAgain } = useBatch();
+  const { locked, broken, tryAgain, addPhotos } = useBatch();
+  // Also when nothing can be added: a dropped file must never replace the page.
+  const dropping = useDrop(locked || broken ? null : addPhotos);
   if (locked) {
     return <Notice tone="warn">This batch is open in another tab. Close that tab to continue here.</Notice>;
   }
@@ -25,20 +27,25 @@ export function Capture() {
       </Notice>
     );
   }
-  return <OpenBatch />;
+  return <OpenBatch dropping={dropping} />;
 }
 
-function OpenBatch() {
-  const { state, addPhotos, retakePhoto, adding } = useBatch();
-  /** The camera is open for new covers, or for the row with this ID. */
-  const [camera, setCamera] = useState<"new" | { retake: string } | null>(null);
+function OpenBatch({ dropping }: { dropping: boolean }) {
+  const { state, addPhotos, retakePhoto, adding, closeProblems } = useBatch();
+  /** What the camera is open for. `cancel` stops a retake that is still running. */
+  const [camera, setCamera] = useState<"new" | { retake: string; cancel: AbortController } | null>(null);
   const limit = batchLimit(useMode());
   const rows = openBatch(state)?.rows ?? [];
   const later = state.current.phase !== "collecting";
   const name = later ? "Next batch" : "Covers";
-  const retaking = camera && camera !== "new" ? rows.findIndex((row) => row.id === camera.retake) : -1;
-  const close = () => setCamera(null);
-  const dropping = useDrop(addPhotos);
+  const retake = camera === "new" ? null : camera;
+  const retaking = rows.findIndex((row) => row.id === retake?.retake);
+
+  // Older messages would push the buttons of the camera out of sight.
+  function open(next: typeof camera) {
+    closeProblems();
+    setCamera(next);
+  }
 
   const count = (
     <p role="status" className="text-sm text-muted">
@@ -78,7 +85,7 @@ function OpenBatch() {
       <div className="flex flex-wrap gap-3">
         <Button
           variant={later ? "secondary" : "primary"}
-          onClick={() => setCamera("new")}
+          onClick={() => open("new")}
           className="flex-1 md:flex-none"
         >
           Camera
@@ -86,26 +93,31 @@ function OpenBatch() {
         {/* Returns nothing: photos may be added while others are still being prepared. */}
         <UploadButton variant="secondary" onFiles={(files) => void addPhotos(files)} className="flex-1 md:flex-none" />
       </div>
-      <Covers rows={rows} folded={later} onRetake={(retake) => setCamera({ retake })} />
+      <Covers rows={rows} folded={later} onRetake={(id) => open({ retake: id, cancel: new AbortController() })} />
       {camera === "new" && (
         <Camera
           title={later ? "Camera: next batch" : "Camera"}
           full={rows.length >= limit}
           onPhotos={addPhotos}
-          onClose={close}
+          onClose={() => setCamera(null)}
         >
           <Problems />
           {count}
         </Camera>
       )}
-      {retaking >= 0 && (
+      {retake && retaking >= 0 && (
         <Camera
           single
           title={`Retake cover ${retaking + 1}`}
           onPhotos={async ([photo]) => {
-            if (await retakePhoto(rows[retaking].id, photo)) close();
+            const done = await retakePhoto(retake.retake, photo, retake.cancel.signal);
+            // After **Cancel** another camera may be open.
+            if (done) setCamera((now) => (now === retake ? null : now));
           }}
-          onClose={close}
+          onClose={() => {
+            retake.cancel.abort();
+            open(null);
+          }}
         >
           <Problems />
         </Camera>
@@ -115,10 +127,11 @@ function OpenBatch() {
 }
 
 /** Files dropped anywhere on the page. Without this, the browser would leave the page to show the file. */
-function useDrop(onFiles: (files: File[]) => void) {
+function useDrop(onFiles: ((files: File[]) => unknown) | null) {
   const [over, setOver] = useState(false);
   const inside = useRef(0);
-  const drop = useEffectEvent(onFiles);
+  const allowed = useEffectEvent(() => !!onFiles && !document.querySelector("dialog[open]"));
+  const drop = useEffectEvent((files: File[]) => onFiles?.(files));
 
   useEffect(() => {
     const on = (event: DragEvent) => {
@@ -127,9 +140,9 @@ function useDrop(onFiles: (files: File[]) => void) {
       if (event.type === "dragover") return;
       // Each element under the pointer sends its own enter and leave.
       inside.current = event.type === "drop" ? 0 : inside.current + (event.type === "dragenter" ? 1 : -1);
-      setOver(inside.current > 0 && !document.querySelector("dialog[open]"));
+      setOver(inside.current > 0 && allowed());
       const files = [...event.dataTransfer.files];
-      if (event.type === "drop" && files.length && !document.querySelector("dialog[open]")) drop(files);
+      if (event.type === "drop" && files.length && allowed()) drop(files);
     };
     const names = ["dragenter", "dragover", "dragleave", "drop"] as const;
     for (const name of names) window.addEventListener(name, on);

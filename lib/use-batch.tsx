@@ -18,8 +18,8 @@ type BatchContext = Shown & {
   clear: (options?: { all?: boolean }) => Promise<void>;
   /** Prepares photos and adds them to the open batch. The result is in `adding` and `problems`. */
   addPhotos: (files: Blob[]) => Promise<void>;
-  /** Another photo for a cover that was not scanned yet. False: refused, see `problems`. */
-  retakePhoto: (rowId: string, file: Blob) => Promise<boolean>;
+  /** Another photo for a cover that was not scanned yet. False: cancelled, or refused, see `problems`. */
+  retakePhoto: (rowId: string, file: Blob, cancelled?: AbortSignal) => Promise<boolean>;
   /** Takes out a cover that was not scanned yet. */
   removeCover: (rowId: string) => Promise<void>;
   closeProblems: () => void;
@@ -58,6 +58,15 @@ export function BatchProvider({ ownerKey, children }: { ownerKey: string; childr
       close();
     };
   }, [store]);
+
+  // Chosen photos are not stored until they are prepared: the browser asks before it closes the page.
+  const adding = !!shown.adding;
+  useEffect(() => {
+    if (!adding) return;
+    const ask = (event: BeforeUnloadEvent) => event.preventDefault();
+    window.addEventListener("beforeunload", ask);
+    return () => window.removeEventListener("beforeunload", ask);
+  }, [adding]);
 
   // The phase too: rows are left alone during a save, and looked at again after it.
   const { ready, locked, state } = shown;

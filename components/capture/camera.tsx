@@ -3,6 +3,7 @@
 import { type ReactNode, useEffect, useRef, useState, useSyncExternalStore } from "react";
 
 import { UploadButton } from "@/components/capture/upload-button";
+import { useDoubleTapGuard } from "@/components/capture/use-double-tap-guard";
 import { Button } from "@/components/ui/button";
 import { Dialog } from "@/components/ui/dialog";
 import { Notice } from "@/components/ui/notice";
@@ -23,6 +24,7 @@ type Props = {
 /** The live camera in a dialog. It stays open for the next book. Show it only while it is needed. */
 export function Camera({ title, onPhotos, onClose, single = false, full = false, children }: Props) {
   const { ref, live, problem, tryAgain, setLive } = useCamera();
+  useDoubleTapGuard();
 
   async function capture() {
     const video = ref.current!;
@@ -55,7 +57,6 @@ export function Camera({ title, onPhotos, onClose, single = false, full = false,
             muted
             playsInline
             onPlaying={() => setLive(true)}
-            onEmptied={() => setLive(false)}
             className="h-[50dvh] w-full rounded-xl bg-foreground object-contain"
           />
         )}
@@ -121,6 +122,7 @@ function useCamera() {
       closed = true;
       stop();
       video.srcObject = null;
+      setLive(false);
     };
   }, [on]);
 
