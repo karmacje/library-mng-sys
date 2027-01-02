@@ -8,7 +8,6 @@ import { type Running, runAlone, useRunning } from "@/components/review/running"
 import { Button } from "@/components/ui/button";
 import { Dialog } from "@/components/ui/dialog";
 import { Notice } from "@/components/ui/notice";
-import { api } from "@/lib/api";
 import type { Row } from "@/lib/batch";
 import { blockers, count, duplicates, needsCheck, type ReviewAction, savedWords, toSave } from "@/lib/batch-review";
 import { deletePhotos } from "@/lib/drafts";
@@ -18,10 +17,10 @@ import { useMessages } from "@/lib/messages";
 import { isUnclear, saveRows } from "@/lib/save";
 import { useMode, useOwnerKey } from "@/lib/session";
 import { useTaxonomy } from "@/lib/taxonomy";
-import type { ExtractItem, SaveDuplicate, SaveResult, Taxonomy } from "@/lib/types";
+import type { ExtractItem, Genre, SaveDuplicate, SaveResult } from "@/lib/types";
 import { useBatch } from "@/lib/use-batch";
 
-const subgenresOf = ({ genres }: Taxonomy) => genres.flatMap((genre) => genre.subgenres.map((one) => one.id));
+const subgenresOf = (genres: Genre[]) => genres.flatMap((genre) => genre.subgenres.map((one) => one.id));
 
 /** The review table and **Save**, from the end of a scan until the batch is saved or discarded. */
 export function Review() {
@@ -32,7 +31,7 @@ export function Review() {
 function ReviewTable() {
   const { state, dispatch, stored, putPhoto, clear } = useBatch();
   const { id: batchId, rows, phase } = state.current;
-  const { genres, replace } = useTaxonomy();
+  const { genres, reload } = useTaxonomy();
   const { showError, showInfo } = useMessages();
   const ownerKey = useOwnerKey();
   const mode = useMode();
@@ -209,14 +208,14 @@ function ReviewTable() {
     if (error.code === "duplicate" && error.items?.length) {
       const items = error.items as SaveDuplicate[];
       // A Book in a genre that is new here would lose it again at once.
-      const known = new Set(genres ? subgenresOf({ genres }) : []);
-      if (items.some(({ book }) => !known.has(book.subgenre_id))) await loadGenres().catch(() => {});
+      const known = new Set(subgenresOf(genres ?? []));
+      if (items.some(({ book }) => !known.has(book.subgenre_id))) await reload().catch(() => {});
       const { rows } = dispatch({ type: "review/duplicates", items }).current;
       const words = `Nothing was saved: ${count(items.length, "book is", "books are")} already in the Catalog`;
       return notSaved(words, rows, rows.find((row) => items.some((item) => item.receipt === row.receipt)));
     }
     if (error.code === "not_found") {
-      const list = await loadGenres().catch((failed) => void showError(failed, loadGenres));
+      const list = await reload().catch((failed) => void showError(failed, reload));
       dispatch({ type: "review/reopen" });
       if (!list) return;
       const { rows } = dispatch({ type: "genres", subgenreIds: subgenresOf(list) }).current;
@@ -225,12 +224,6 @@ function ReviewTable() {
     }
     dispatch({ type: "review/reopen" });
     showError(error);
-  }
-
-  async function loadGenres(): Promise<Taxonomy> {
-    const list = await api<Taxonomy>("/api/taxonomy");
-    replace(list.genres);
-    return list;
   }
 
   /** Not at once: the second half of a double tap must meet the same button, not a cover of the next batch. */
