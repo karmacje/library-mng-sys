@@ -349,7 +349,7 @@ class StorageError extends ApiError {
   }
 }
 
-function notStored(error: unknown) {
+export function notStored(error: unknown) {
   const full = error instanceof Error && error.name === "QuotaExceededError";
   return new StorageError(
     full ? "The storage of this browser is full." : "The storage of this browser does not work right now.",

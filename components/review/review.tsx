@@ -10,6 +10,7 @@ import { Dialog } from "@/components/ui/dialog";
 import { Notice } from "@/components/ui/notice";
 import type { Row } from "@/lib/batch";
 import { blockers, count, duplicates, needsCheck, type ReviewAction, savedWords, toSave } from "@/lib/batch-review";
+import { saveDemoRows } from "@/lib/demo-catalog";
 import { deletePhotos } from "@/lib/drafts";
 import { ApiError, explain, toApiError } from "@/lib/errors";
 import { prepare } from "@/lib/images";
@@ -44,6 +45,8 @@ function ReviewTable() {
   const [problem, setProblem] = useState<string[] | null>(null);
   const [unclear, setUnclear] = useState<ApiError | null>(null);
   const [asking, setAsking] = useState(false);
+  /** In demo: **Re-sort** or **Retake**, until the user agrees to use one of the two tries. */
+  const [trying, setTrying] = useState<{ title: string; start: () => unknown } | null>(null);
 
   const twins = duplicates(rows);
   const rowsNow = () => dispatch({ type: "review/look" }).current.rows;
@@ -157,6 +160,9 @@ function ReviewTable() {
     });
   }
 
+  const agreed = (title: string, start: () => unknown) =>
+    mode === "demo" ? setTrying({ title, start }) : start();
+
   // ---- Save ----
 
   function save() {
@@ -174,15 +180,20 @@ function ReviewTable() {
   async function send(again: boolean) {
     const sent = toSave(rows);
     await runAlone({ batchId, rowId: null, words: `Saving ${count(sent.length, "book")}…` }, async () => {
+      let save = () => saveRows(sent);
       try {
-        await stored();
+        if (mode === "demo") {
+          const list = genres ?? (await reload());
+          save = () => saveDemoRows(sent, list);
+        }
+        await stored(); // Last: it fails once the demo was left, and then nothing may be written any more.
       } catch (error) {
         if (!again) dispatch({ type: "review/reopen" });
         return showError(error);
       }
       let results: SaveResult[];
       try {
-        results = await saveRows(sent);
+        results = await save();
       } catch (error) {
         return refused(error, again);
       }
@@ -256,8 +267,8 @@ function ReviewTable() {
         busy={running?.rowId === row.id ? running : null}
         waiting={!!running}
         act={act}
-        onSort={() => sort(row, at + 1)}
-        onRetake={(file) => retake(row, at + 1, file)}
+        onSort={() => agreed(`Re-sort row ${at + 1}?`, () => sort(row, at + 1))}
+        onRetake={(file) => agreed(`Retake row ${at + 1}?`, () => retake(row, at + 1, file))}
       />
     </li>
   ));
@@ -338,6 +349,23 @@ function ReviewTable() {
           )}
         </div>
       </div>
+
+      <Dialog open={!!trying} onClose={() => setTrying(null)} title={trying?.title ?? ""}>
+        <p className="mb-5">This uses one of today&apos;s two tries.</p>
+        <div className="flex flex-wrap gap-2">
+          <Button
+            onClick={() => {
+              setTrying(null);
+              void trying?.start();
+            }}
+          >
+            Continue
+          </Button>
+          <Button variant="secondary" onClick={() => setTrying(null)}>
+            Cancel
+          </Button>
+        </div>
+      </Dialog>
 
       <Dialog open={asking} onClose={() => !running && setAsking(false)} title="Discard this batch?">
         <p className="mb-5">

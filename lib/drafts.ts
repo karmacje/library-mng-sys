@@ -1,6 +1,7 @@
 import { type DBSchema, type IDBPDatabase, openDB } from "idb";
 
 import type { Batch, State } from "@/lib/batch";
+import type { Book } from "@/lib/types";
 
 /** The batches and photos kept in this browser. Nothing is read across owner keys. */
 
@@ -9,10 +10,13 @@ export const DB_VERSION = 1;
 /** Store names with their options. `demo_books` belongs to the demo Catalog. */
 export const STORES = { batches: {}, covers: {}, demo_books: { keyPath: "id" } } as const;
 
+/** The whole demo Catalog. `receipts` gives the Book of each saved row, null once that Book is deleted. */
+export type DemoBooks = { id: string; books: Book[]; receipts: Record<string, string | null> };
+
 interface Schema extends DBSchema {
   batches: { key: [ownerKey: string, slot: "current" | "next"]; value: Batch };
   covers: { key: [ownerKey: string, coverId: string]; value: Blob };
-  demo_books: { key: string; value: { id: string } };
+  demo_books: { key: string; value: DemoBooks };
 }
 
 let opened: Promise<IDBPDatabase<Schema>> | null = null;
@@ -105,13 +109,14 @@ export async function deleteLoosePhotos(ownerKey: string, state: State | null): 
   if (loose.length) await deletePhotos(ownerKey, loose);
 }
 
-/** Every batch and photo of one owner, for signing out. */
+/** Every batch and photo of one owner, for signing out. For **Leave demo** the demo Catalog too. */
 export async function deleteAll(ownerKey: string): Promise<void> {
   dropLast(ownerKey);
-  const tx = (await database()).transaction(["batches", "covers"], "readwrite");
+  const tx = (await database()).transaction(["batches", "covers", "demo_books"], "readwrite");
   await Promise.all([
     tx.objectStore("batches").delete(allOf(ownerKey)),
     tx.objectStore("covers").delete(allOf(ownerKey)),
+    ownerKey === "demo" && tx.objectStore("demo_books").clear(),
     tx.done,
   ]);
 }

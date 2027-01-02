@@ -12,10 +12,7 @@ import { useBatch } from "@/lib/use-batch";
 
 /** In the menu: **Sign out**, or **Leave demo**. */
 export function AccountButton() {
-  return useMode() === "demo" ? <MenuButton label="Leave demo" onClick={signOut} /> : <SignOut />;
-}
-
-function SignOut() {
+  const demo = useMode() === "demo";
   const ownerKey = useOwnerKey();
   const { state, ready, locked, broken, adding, clear } = useBatch();
   const [asking, setAsking] = useState(false);
@@ -27,6 +24,7 @@ function SignOut() {
   }
 
   async function ask() {
+    if (demo) return setAsking(true);
     // The batch may not have been read yet, or it is open in another tab: then look at what is stored.
     const batches = ready && !locked ? state : await readState(ownerKey!).catch(() => null);
     if (broken || adding || batches?.current.rows.length || batches?.next?.rows.length) setAsking(true);
@@ -35,16 +33,22 @@ function SignOut() {
 
   return (
     <>
-      <MenuButton label="Sign out" onClick={ask} />
-      <Dialog open={asking} onClose={() => setAsking(false)} title="Sign out and delete the batch?">
-        <p>Your batch is not saved yet. Its photos and everything you typed in will be deleted from this device.</p>
-        <p className="mt-2 text-muted">The books in your Catalog stay.</p>
+      <MenuButton label={demo ? "Leave demo" : "Sign out"} onClick={ask} />
+      <Dialog open={asking} onClose={() => setAsking(false)} title={demo ? "Leave the demo?" : "Sign out and delete the batch?"}>
+        {demo ? (
+          <p>Your demo batch, its photos and the books in your demo Catalog will be deleted from this device.</p>
+        ) : (
+          <>
+            <p>Your batch is not saved yet. Its photos and everything you typed in will be deleted from this device.</p>
+            <p className="mt-2 text-muted">The books in your Catalog stay.</p>
+          </>
+        )}
         <div className="mt-6 flex flex-wrap justify-end gap-3">
           <Button variant="secondary" onClick={() => setAsking(false)}>
             Cancel
           </Button>
           <Button variant="danger" onClick={leave}>
-            Sign out and delete
+            {demo ? "Leave and delete" : "Sign out and delete"}
           </Button>
         </div>
       </Dialog>

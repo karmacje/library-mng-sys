@@ -1,7 +1,9 @@
 import { api } from "@/lib/api";
 import type { Action, Batch, Job, State } from "@/lib/batch";
 import { isUnread, isUnsorted, newJob } from "@/lib/batch-scan";
+import { withDemoBooks } from "@/lib/demo-catalog";
 import { ApiError } from "@/lib/errors";
+import { getMode } from "@/lib/session";
 import type { ClassifyInput, ClassifyItem, CoverInput, ExtractItem, Reply } from "@/lib/types";
 
 /** The ID is the row's ID. */
@@ -47,11 +49,12 @@ export async function extract(job: Job, covers: Cover[], options: SendOptions = 
   return send("/api/extract", job, items, options);
 }
 
-/** Sends one classify job, in the same way. */
+/** Sends one classify job, in the same way. Duplicates in the demo Catalog are found here: the server cannot see it. */
 export async function classify(job: Job, items: ClassifyInput[], options: SendOptions = {}): Promise<ClassifyItem[]> {
   // Only these fields: the server refuses any other.
   const texts = items.map(({ id, title, author, publisher }) => ({ id, title, author, publisher }));
-  return send("/api/classify", job, texts, options);
+  const sorted = await send<ClassifyItem>("/api/classify", job, texts, options);
+  return getMode() === "demo" ? withDemoBooks(texts, sorted) : sorted;
 }
 
 async function send<Item>(path: string, job: Job, items: unknown[], options: SendOptions): Promise<Item[]> {

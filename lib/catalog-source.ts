@@ -1,6 +1,9 @@
+import { useMemo } from "react";
+
 import { api, apiFile } from "@/lib/api";
 import { demoCatalog } from "@/lib/demo-catalog";
 import { useMode } from "@/lib/session";
+import { useTaxonomy } from "@/lib/taxonomy";
 import type { Book, BookChanges, BookPage } from "@/lib/types";
 
 /** The query of `GET /api/books`. Everything left out means no filter, sorted by title, page 1. */
@@ -41,4 +44,8 @@ const apiCatalog: CatalogSource = {
   exportCsv: (filter) => apiFile(`/api/books/export?${filterQuery({ ...filter, page: 1 })}`),
 };
 
-export const useCatalogSource = (): CatalogSource => (useMode() === "demo" ? demoCatalog : apiCatalog);
+export function useCatalogSource(): CatalogSource {
+  const demo = useMode() === "demo";
+  const { genres } = useTaxonomy();
+  return useMemo(() => (demo ? demoCatalog(genres ?? []) : apiCatalog), [demo, genres]);
+}

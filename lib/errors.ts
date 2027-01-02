@@ -63,7 +63,7 @@ export const CODES: Record<string, Words> = {
   demo_limit_reached: {
     action: "come_back_tomorrow",
     what: "The demo limit for today is used up.",
-    next: "Come back {when}.",
+    next: "Come back {when}, or type the books in and save them.",
   },
   rate_limited: { action: "wait", what: "Too many requests at once.", next: "Try again {when}." },
   quota_exhausted: { action: "try_later", what: "Today's free AI limit is used up.", next: "Try again {when}." },
