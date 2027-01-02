@@ -113,7 +113,8 @@ test.describe("the guard", () => {
   });
 
   test("fails on an uncaught error", async ({ page }) => {
+    const thrown = page.waitForEvent("pageerror");
     await page.evaluate(() => void setTimeout(() => { throw new Error("oops"); }));
-    await page.waitForTimeout(100);
+    await thrown;
   });
 });
