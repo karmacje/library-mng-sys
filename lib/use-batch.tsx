@@ -11,8 +11,8 @@ const SAVE_DELAY = 300;
 /** The functions never change between renders. */
 type BatchContext = {
   state: State;
-  /** Applied at once: `stored()` right after it includes the change. */
-  dispatch: (action: Action) => void;
+  /** Applied at once: `stored()` right after it includes the change. Returns the state after it. */
+  dispatch: (action: Action) => State;
   /** Resolves when everything so far is in the browser's storage. Rejects when it cannot be stored. */
   stored: () => Promise<void>;
   getPhoto: (coverId: string) => Promise<Blob | undefined>;
@@ -60,13 +60,14 @@ class Draft {
     this.show({ state: this.state, ready: true });
   }
 
-  dispatch = (action: Action) => {
+  dispatch = (action: Action): State => {
     const next = reduce(this.state, action);
-    if (!this.ready || next === this.state) return;
+    if (!this.ready || next === this.state) return this.state;
     this.state = next;
     this.show({ state: next, ready: true });
     clearTimeout(this.timer);
     this.timer = setTimeout(() => void this.stored().catch(() => {}), SAVE_DELAY);
+    return next;
   };
 
   stored = (): Promise<void> => {

@@ -27,7 +27,14 @@ export type Row = {
   action: "add_copy" | "skip" | null;
 };
 
-export type Job = { requestId: string; kind: "extract" | "classify"; rowIds: string[]; skipCache: boolean };
+export type Job = {
+  requestId: string;
+  kind: "extract" | "classify";
+  rowIds: string[];
+  skipCache: boolean;
+  /** What was sent for each row, to notice a later edit. Written and read by the scan. */
+  sent?: string[];
+};
 
 export type Batch = {
   id: string;
