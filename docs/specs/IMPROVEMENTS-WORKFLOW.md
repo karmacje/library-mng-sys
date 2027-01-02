@@ -176,6 +176,7 @@ Decided after reading the file, with the owner:
 | Copies | Blank or a dash is 1. "2", "2 copies" and "2 pcs" are 2. Anything else cannot be imported |
 | Cleaning | Spaces at the ends are cut and several become one. A dash alone is blank. Capitals, spelling and the order of names stay |
 | Cannot be imported | A row without a title, with a date as text, with text over 1,000 characters, with an Excel error such as #N/A or with odd copies. Nothing is guessed |
+| Empty rows and columns | Reading stops at the last row of each tab that has a value, and short rows are not filled up with empty cells. It does not stop at the first empty row: lists have gaps with books below them. Formatted but empty rows were 3 of 4 in the real file, and most of the time |
 | Limits | 4 MB, 50 MB unpacked, 100,000 rows with the empty ones, 20,000 books |
 | Mistakes in the file itself | Flagged and fixed in the app: "Import check" below |
 
