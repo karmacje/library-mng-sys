@@ -309,6 +309,29 @@ test("sign out while photos are being added leaves nothing behind", async ({ pag
   expect(await drafts(page)).toEqual({ batches: [], photos: 0 });
 });
 
+test("sign out asks before the first chosen photo is stored", async ({ page, photo }) => {
+  // The photo cannot be prepared until the test says so.
+  await page.addInitScript(() => {
+    const read = window.createImageBitmap.bind(window);
+    const held = new Promise<void>((release) => Object.assign(window, { release }));
+    window.createImageBitmap = (async (...args: Parameters<typeof read>) => {
+      await held;
+      return read(...args);
+    }) as typeof read;
+  });
+  await signIn(page);
+  await page.goto("/scan");
+  await page.locator('input[type="file"]').setInputFiles(await photo());
+  await expect(page.getByText("Adding 1 of 1")).toBeVisible();
+  expect(await drafts(page)).toMatchObject({ photos: 0 });
+
+  await button(page, "Sign out").click();
+  await expect(page.getByRole("dialog")).toContainText("Your batch is not saved yet.");
+  await button(page, "Cancel").click();
+  await page.evaluate(() => (window as unknown as { release: () => void }).release());
+  await expect(page.getByRole("img", { name: "Cover 1" })).toBeVisible();
+});
+
 test("sign out asks when only the next batch has books", async ({ page }) => {
   await signIn(page);
   await seedBatch(page, newBatch());
