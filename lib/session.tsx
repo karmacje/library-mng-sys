@@ -45,22 +45,38 @@ function become(owner: State) {
   set(owner);
 }
 
-/** Null without the two Supabase variables: then only the demo works. */
+const SUPABASE_URL = process.env.NEXT_PUBLIC_SUPABASE_URL;
+const SUPABASE_KEY = process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY;
+/** False without the two Supabase variables: then only the demo works. */
+export const canSignIn = !!SUPABASE_URL && !!SUPABASE_KEY;
+
+/** Null when `canSignIn` is false. */
 export let supabase: SupabaseClient | null = null;
 let started = false;
+/** A sign-in is under way: first the password, then the backend confirms that the account is the owner. */
+let signingIn: "password" | "confirm" | null = null;
+/** Tells the other tabs of this browser who signed out: Supabase's own event does not say why it was sent. */
+let signOuts: BroadcastChannel | null = null;
 
 /** Runs once, in the browser only. */
 function start() {
   if (started) return;
   started = true;
-  const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
-  const key = process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY;
-  if (!url || !key) return set(withoutSession());
+  signOuts = new BroadcastChannel("lkks-sign-out");
+  signOuts.onmessage = ({ data }) => {
+    if (data === state.userId) set(withoutSession());
+  };
+  if (!SUPABASE_URL || !SUPABASE_KEY) return set(withoutSession());
   // Known at once: without a connection Supabase tries for half a minute to renew an old token.
   const owner = storedOwner();
   if (owner) become(owner);
-  supabase = createClient(url, key, { auth: { storageKey: SESSION_KEY, detectSessionInUrl: false } });
+  supabase = createClient(SUPABASE_URL, SUPABASE_KEY, {
+    auth: { storageKey: SESSION_KEY, detectSessionInUrl: false },
+    // Supabase has no time limit of its own.
+    global: { fetch: (input, init) => fetch(input, { signal: AbortSignal.timeout(30_000), ...init }) },
+  });
   supabase.auth.onAuthStateChange((event, session: Session | null) => {
+    if (signingIn) return; // `signIn` decides.
     if (session) become({ mode: "owner", userId: session.user.id });
     else if (event === "INITIAL_SESSION") set(storedOwner() ?? withoutSession());
     // A session that ends by itself keeps the page and its batch: requests then ask to sign in.
@@ -88,7 +104,8 @@ export function useOwnerKey(): string | null {
   return mode === "owner" ? `owner:${userId}` : mode === "demo" ? "demo" : null;
 }
 
-export const getMode = (): Mode => state.mode;
+/** While an account is being confirmed its token must be sent, also by a browser that is in demo. */
+export const getMode = (): Mode => (signingIn === "confirm" ? "owner" : state.mode);
 
 /** The owner's access token, renewed when it is about to expire. Null: signed out. */
 export async function getToken(): Promise<string | null> {
@@ -114,4 +131,57 @@ export function startDemo() {
   if (storedOwner()) return;
   localStorage.setItem(DEMO_KEY, "demo");
   set(withoutSession());
+}
+
+/**
+ * Signs in. `confirm` asks the backend whether the account is the owner. If it throws, or the password is
+ * wrong, nobody is signed in and the error is thrown: an `AuthError` of Supabase, or that of `confirm`.
+ * Returns false when the page belonged to someone else. It is then shown anew for the new account, so nothing
+ * that was started on it may be repeated.
+ */
+export async function signIn(email: string, password: string, confirm: () => Promise<unknown>): Promise<boolean> {
+  if (!supabase) throw new ApiError("not_configured");
+  signingIn = "password";
+  try {
+    const { data, error } = await supabase.auth.signInWithPassword({ email, password });
+    if (error) throw error;
+    signingIn = "confirm";
+    try {
+      await confirm();
+    } catch (reason) {
+      dropSession();
+      throw reason;
+    }
+    const before = state;
+    become({ mode: "owner", userId: data.user.id });
+    return before.mode === "none" || before.userId === data.user.id;
+  } finally {
+    signingIn = null;
+  }
+}
+
+/** **Sign out**, or **Leave demo**. Works without a connection. The drafts are deleted by the caller, before this. */
+export function signOut() {
+  const { userId } = state;
+  dropSession();
+  localStorage.removeItem(DEMO_KEY);
+  set(withoutSession());
+  signOuts?.postMessage(userId);
+}
+
+/**
+ * Ends the session on this device. Not with `auth.signOut`: without a connection that first tries for half a
+ * minute to renew an old token. Supabase reads the stored session each time, and drops a renewal that ends
+ * after the session was removed.
+ */
+function dropSession() {
+  let token;
+  try {
+    token = JSON.parse(localStorage.getItem(SESSION_KEY) ?? "null")?.access_token;
+  } catch {
+    // Damaged: nothing to end on the server.
+  }
+  localStorage.removeItem(SESSION_KEY);
+  // The server is told when it can be reached. This device is signed out either way.
+  if (typeof token === "string") void supabase?.auth.admin.signOut(token, "local").catch(() => {});
 }
