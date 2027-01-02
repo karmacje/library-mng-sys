@@ -233,7 +233,7 @@ What is flagged, in this order. Rows are compared with `book_match`, inside one 
 
 Rows without a publisher are only counted: most lists have none.
 
-**Removal.** Every Book that the import added is deleted, also when it was edited since. A Book that was scanned since (it has a receipt) stays with its photos, without the copies of the file, at least 1. Books that were in the Catalog before the import are never touched. The dialog says all numbers first and asks for a second press. The file can be imported again afterwards.
+**Removal.** Every Book that the import added is deleted, also when it was edited since. A Book that was scanned since (it has a receipt) stays as it is, with its photos and all its copies: another import leaves it alone, so copies that are taken away here would never come back. Books that were in the Catalog before the import are never touched. A Book that a later import found in the Catalog belongs to the earlier one and goes with it. The dialog says all numbers first, warns when there is a later import, and asks for a second press. The file can be imported again afterwards.
 
 The history row `import_removed` keeps the deleted Books in `before_record`, so that a mistake can be undone by hand. The same removal a second time changes nothing and gives the first reply.
 
@@ -241,14 +241,15 @@ API, owner only:
 
 | Request | Body | Reply |
 |---|---|---|
-| `POST /api/import/preview` | One line of JSON, `{"fixes": [Fix]}`, then `\n`, then the file | `{"blocks", "copies", "tabs": [{"tab", "reason"}], "issues": [Issue], "no_publisher": 0}` |
+| `POST /api/import/preview` | One line of JSON, `{"fixes": [Fix]}`, then `\n`, then the file | `{"blocks", "copies", "tabs": [{"tab", "reason"}], "issues": [Issue], "changed": [IssueRow], "no_publisher": 0}` |
 | `POST /api/import?import_id&subgenre_id…` | The same | As before |
-| `GET /api/import` | | `{"items": [{"id", "created_at", "books", "copies", "edited", "scanned"}]}`, newest first. The numbers are what is there now. An import that is removed or has nothing left is not listed |
-| `DELETE /api/import/{id}` | | `{"books", "copies", "kept"}`: removed Books and copies, and Books that stay because they were scanned. `not_found` for an unknown one |
+| `GET /api/import` | | `{"items": [{"id", "created_at", "books", "copies", "edited", "scanned", "later"}]}`, newest first. `later` is true when another file was imported after it and not removed, also one that added nothing. The numbers are what is there now. An import that is removed or has nothing left is not listed |
+| `DELETE /api/import/{id}` | | `{"books", "copies", "kept"}`: removed Books and their copies, and the number of Books that stay because they were scanned. `not_found` for an unknown one |
 
 - `Fix`: `{"block", "row", "title"?, "author"?, "publisher"?, "copies"?, "skip"?}`. `block` is the place in `blocks` from 0, `row` the row in Excel. A field that is there replaces the cell. `skip` leaves the row out. A fix for a row that is not in the file, or two for the same one, refuse the request.
 - `Issue`: `{"kind", "rows": [{"block", "row", "title", "author", "publisher", "copies", "fix"?}], "text"?}`. Texts are as imported; for a row that cannot be imported, as far as they can be read, and `copies` null. `fix` is the suggestion for that row, without `block` and `row`. `text` says more in words for the owner, for example the value that stood under Copies, or "Rows 40 to 66 repeat rows 13 to 39."
-- In `pasted`, only the later rows. In `alike` and `repeated`, all rows of the book.
+- `pasted` also looks at the earlier lists of the file. In it, only the later rows. In `alike` and `repeated`, all rows of the book.
+- `changed` has one row for each `Fix`, with the texts of the file and the owner's `fix`. Each can be undone on its own.
 - `blocks` have `skipped` too. `rows` is the sum of `new`, `in_catalog`, `repeated`, `problems` and `skipped`. Places in `blocks` do not change through fixes.
 - The checks run on the rows after the fixes, so a fixed row is no longer flagged.
 - A file and its fixes are 4 MB together at most.
