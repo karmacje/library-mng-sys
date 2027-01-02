@@ -11,6 +11,7 @@ from zipfile import BadZipFile, ZipFile
 
 from fastapi import APIRouter, Depends, Query, Request
 from openpyxl import load_workbook
+from openpyxl.cell.cell import ERROR_CODES
 
 from app.auth import require_owner
 from app.db import Db, get_db
@@ -28,7 +29,10 @@ MAX_BOOKS = 20_000
 MAX_COPIES = 1_000_000
 MAX_LISTED = 200  # Problems in one reply. The numbers count them all.
 TEXTS = ("title", "author", "publisher")
-HEADINGS = {"book title": "title", "author": "author", "publisher": "publisher", "copies": "copies"}
+HEADERS = ("author", "publisher", "copies")
+# These cannot be the title of a real book. "Title" alone can.
+TITLE_HEADERS = {"book title", "book titles", "booktitle", "booktitles", "title of book"}
+_TITLE = re.compile(r"(?<!sub)(?<!sub[ -])title")
 _COPIES = re.compile(r"(\d{1,9})\s*(copy|copies|pcs?\.?)?", re.IGNORECASE)
 _DASHES = re.compile(r"[-\u2013\u2014]+")
 
@@ -50,6 +54,8 @@ def _text(value: Any) -> str:
     """One line without extra spaces. A dash alone means that there is nothing."""
     if value is None:
         return ""
+    if value in ERROR_CODES:
+        raise Problem(f"The title, author or publisher is the Excel error {value}.")
     if isinstance(value, date | time | timedelta):
         raise Problem("The title, author or publisher is a date. Write it as text.")
     if isinstance(value, float) and value.is_integer():
@@ -80,17 +86,33 @@ def _book(cells: dict[str, Any]) -> dict[str, Any]:
     return book | {"copies": _copies(cells.get("copies"))}
 
 
+def _title_header(row: tuple, used: set[int]) -> bool:
+    """If the row starts a list. "Title" alone counts outside a list or beside another name."""
+    for i, value in enumerate(row):
+        if isinstance(value, str) and "title" in value.casefold():
+            name = book_match(value)
+            if name in TITLE_HEADERS:
+                return True
+            if name in ("title", "titles") and (
+                i not in used or any(book_match(str(other or "")) in HEADERS for other in row)
+            ):
+                return True
+    return False
+
+
 def _blocks(tab: str, heads: tuple, names: tuple) -> list[dict[str, Any]]:
     """A tab can hold several lists side by side, each with its name above its title."""
-    fields = [HEADINGS.get(book_match(str(name or ""))) for name in names]
-    starts = [i for i, field in enumerate(fields) if field == "title"]
+    if not _title_header(names, set()):
+        return []
+    fields = [book_match(str(name or "")) for name in names]
+    starts = [i for i, field in enumerate(fields) if _TITLE.search(field)]
     blocks = []
     for k, start in enumerate(starts):
         before = starts[k - 1] if k else -1
         end = starts[k + 1] if k + 1 < len(starts) else len(fields)
         columns = {"title": start}
         for i in range(start + 1, end):
-            if fields[i]:
+            if fields[i] in HEADERS:
                 columns.setdefault(fields[i], i)
         above = [str(h).strip() for h in heads[before + 1 : start + 1] if h is not None]
         heading = next((h for h in reversed(above) if h), tab)
@@ -159,7 +181,13 @@ def _read(data: bytes) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
                 used = used or any(value is not None for value in row)
                 blocks = _blocks(sheet.title, above, row)
                 above = row
+                lists = {i for block in blocks for i in block["columns"].values()}
                 continue
+            if _title_header(row, lists):
+                raise _refuse(
+                    f"Another list starts in row {number} of the tab {sheet.title}. "
+                    "Put it beside the first one or in its own tab."
+                )
             for block in blocks:
                 cells = {name: row[i] for name, i in block["columns"].items()}
                 if all(value is None or not str(value).strip() for value in cells.values()):

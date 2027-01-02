@@ -49,7 +49,9 @@ begin
     cross join lateral jsonb_to_record(e.item) as i(title text, author text, publisher text,
       subgenre_id uuid, copies integer)
   ), book as materialized (
-    select distinct on (t, a, p) *, coalesce(sum(copies) over (partition by t, a, p), 0) as total
+    -- Cut off above the limit: too many copies are refused below, not by the size of the column.
+    select distinct on (t, a, p) *,
+      least(coalesce(sum(copies) over (partition by t, a, p), 0), 1000001) as total
     from item order by t, a, p, n
   ), added as (
     insert into public.books (library_id, title, author, publisher, copies, genre_id, subgenre_id)
@@ -66,7 +68,7 @@ begin
       'in_catalog', (select count(*) from book) - count(*),
       'book_ids', coalesce(jsonb_agg(id), '[]'::jsonb)),
     (select bool_or(t is null or t = md5('') or copies is null or copies not between 1 and 1000000)
-     from item),
+       from item) or (select bool_or(total > 1000000) from book),
     (select bool_or(not exists (select 1 from public.subgenres s
                                 where s.library_id = lib and s.id = i.subgenre_id)) from item i)
   into result, wrong, homeless from added;

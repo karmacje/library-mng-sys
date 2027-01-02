@@ -209,6 +209,76 @@ def test_same_book(owner, admin):
     ]
 
 
+def sheet_file(*rows, tab="Shelf"):
+    book = Workbook()
+    book.active.title = tab
+    for row in rows:
+        book.active.append(row)
+    file = BytesIO()
+    book.save(file)
+    return file.getvalue()
+
+
+def test_title_headers(owner):
+    """Each way to write the title column starts a list of its own."""
+    for name in (
+        "TITLE",
+        "BOOK TITLES",
+        "BOOK TITLE:",
+        "BOOKTITLE",
+        "Title of Book",
+        "TITLE (ENGLISH)",
+    ):
+        file = sheet_file(
+            ["Manga", None, None, "Graphics", None, None],
+            ["BOOK TITLE", "AUTHOR", None, name, "AUTHOR", "COPIES"],
+            ["One", "Ann", None, "Two", "Ben", 3],
+        )
+        blocks, problems = imports.read_file(file)
+        assert [(b["heading"], b["books"]) for b in blocks] == [
+            ("Manga", [{"title": "One", "author": "Ann", "publisher": "", "copies": 1}]),
+            ("Graphics", [{"title": "Two", "author": "Ben", "publisher": "", "copies": 3}]),
+        ], name
+        assert problems == []
+    # A subtitle belongs to the book beside it.
+    blocks, _ = imports.read_file(
+        sheet_file(["BOOK TITLE", "SUBTITLE", "AUTHOR"], ["One", "Two", "Ann"])
+    )
+    assert [b["books"][0]["author"] for b in blocks] == ["Ann"]
+
+
+def test_lists_below_each_other(owner):
+    head = ["BOOK TITLE", "AUTHOR"]
+    below = [["Manga"], head, ["One", "Ann"], ["Graphics"]]
+    for second in (head, ["Book titles:"], ["TITLE", "AUTHOR"]):
+        file = sheet_file(*below, second, ["Two", "Ben"])
+        error = refused(owner.post("/api/import/preview", content=file), 422, "invalid_input")
+        assert error["message"] == (
+            "Another list starts in row 5 of the tab Shelf. "
+            "Put it beside the first one or in its own tab."
+        )
+    lower = sheet_file(
+        [*head, None, None], ["One", "Ann", None, "BOOK TITLE"], [None, None, None, "Two"]
+    )
+    error = refused(owner.post("/api/import/preview", content=lower), 422, "invalid_input")
+    assert "row 2 of the tab Shelf" in error["message"]
+    # Books can have such names.
+    blocks, _ = imports.read_file(sheet_file(head, ["Title", "Ann"], ["The Book Title", "Ben"]))
+    assert [book["title"] for book in blocks[0]["books"]] == ["Title", "The Book Title"]
+
+
+def test_error_values(owner):
+    errors = ["#N/A", "#REF!", "#VALUE!", "#DIV/0!", "#NAME?", "#NULL!", "#NUM!"]
+    rows = [[*(["x"] * i), error, *([None] * (3 - i))] for error in errors for i in range(4)]
+    file = sheet_file(["BOOK TITLE", "AUTHOR", "PUBLISHER", "COPIES"], ["Good"], *rows)
+    reply = preview(owner, file)
+    assert (reply["blocks"][0]["new"], reply["blocks"][0]["problems"]) == (1, 28)
+    assert [p["reason"] for p in reply["problems"][:4]] == [
+        *["The title, author or publisher is the Excel error #N/A."] * 3,
+        "Copies is not a whole number from 1 to 1,000,000.",
+    ]
+
+
 def test_all_or_nothing(owner, owner_db, admin):
     def item(**changes):
         good = {"title": "Dune", "author": "", "publisher": "", "subgenre_id": MANGA, "copies": 1}
@@ -220,6 +290,7 @@ def test_all_or_nothing(owner, owner_db, admin):
         ({"copies": 0}, "invalid_input"),
         ({"copies": 1_000_001}, "invalid_input"),
         ({"copies": None}, "invalid_input"),
+        ({"title": "good", "copies": 1_000_000}, "invalid_input"),  # Together one too many.
         ({"subgenre_id": str(uuid4())}, "not_found"),
         ({"subgenre_id": None}, "not_found"),
     ]:
