@@ -205,8 +205,6 @@ type PlaceProps = {
 function Place({ item, at, count, kind, lastOne, onRename, onMove, onDelete, children }: PlaceProps) {
   const { changing } = useTaxonomyEditor();
   const [renaming, setRenaming] = useState(false);
-  /** A new name was sent and no answer came: the name on the screen may be the old one. */
-  const unsure = useRef(false);
   const { id, name } = item;
   const ids = { up: `${id}-up`, down: `${id}-down`, rename: `${id}-rename` };
 
@@ -222,11 +220,8 @@ function Place({ item, at, count, kind, lastOne, onRename, onMove, onDelete, chi
         start={name}
         action="Save"
         onSave={async ([wanted]) => {
-          if (wanted !== name || unsure.current) {
-            unsure.current = true;
-            if (!(await onRename(wanted))) return false;
-            unsure.current = false;
-          }
+          // Also an unchanged name: after a lost answer the one on the screen may be the old one.
+          if (!(await onRename(wanted))) return false;
           endRename();
           return true;
         }}

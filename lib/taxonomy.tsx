@@ -58,8 +58,8 @@ export function TaxonomyProvider({ children }: { children: ReactNode }) {
   /** `asked` counts the requests and the new lists. `shown` is the number of the list on the screen. */
   const latest = useRef({ asked: 0, shown: 0, genres: [] as Genre[] });
   const running = useRef(false);
-  /** The last change whose answer never came, so that it may have worked, and the list from before it. */
-  const lost = useRef({ body: "", before: [] as Genre[] });
+  /** Changes whose answer never came, so that they may have worked, each with the list from before it. */
+  const lost = useRef(new Map<string, Genre[]>());
 
   const put = useCallback((number: number, list: Genre[]) => {
     if (number > latest.current.shown) {
@@ -90,9 +90,9 @@ export function TaxonomyProvider({ children }: { children: ReactNode }) {
       running.current = true;
       setChanging(true);
       const body = JSON.stringify(wanted);
-      const again = lost.current.body === body;
-      const before = again ? lost.current.before : latest.current.genres;
-      if (again) lost.current = { body: "", before: [] };
+      const again = lost.current.has(body);
+      const before = lost.current.get(body) ?? latest.current.genres;
+      lost.current.delete(body);
       try {
         const list = (await api<Taxonomy>("/api/taxonomy", { body: wanted })).genres;
         flushSync(() => replace(list));
@@ -100,7 +100,7 @@ export function TaxonomyProvider({ children }: { children: ReactNode }) {
       } catch (reason) {
         const error = toApiError(reason);
         // The second time it is still not known, until the list below has come.
-        if (again || error.status === null || error.status >= 500) lost.current = { body, before };
+        if (again || error.status === null || error.status >= 500) lost.current.set(body, before);
         // The first time did work after all.
         if (again && error.code === "not_found" && wanted.action.startsWith("delete_") && "id" in wanted) {
           const list = await reload();
@@ -112,7 +112,7 @@ export function TaxonomyProvider({ children }: { children: ReactNode }) {
           const list = await reload();
           if (again && wanted.action.startsWith("add_") && isUsed(wanted, list)) return list;
         }
-        if (again) lost.current = { body: "", before: [] };
+        lost.current.delete(body);
         throw new ApiError("invalid_input", inWords(wanted, error), "fix_input", null, null, error.status);
       } finally {
         running.current = false;
