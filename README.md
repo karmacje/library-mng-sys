@@ -18,10 +18,7 @@ Needs [Node 24](https://nodejs.org) and [Python 3.14](https://www.python.org/dow
    ```powershell
    npm install -g pnpm@12
    pnpm install
-   Copy-Item .env.example .env.local
    ```
-
-   Fill in `.env.local`. Without the two Supabase values only the demo works.
 
 2. Once, from `backend/`:
 
@@ -31,19 +28,15 @@ Needs [Node 24](https://nodejs.org) and [Python 3.14](https://www.python.org/dow
    Copy-Item .env.example .env
    ```
 
-   Fill in `.env`. Its keys are secret and stay on this PC.
+   Fill in `.env`, except `DEMO_IP_SALT`. Its keys are secret and stay on this PC.
 
-3. Every time, the API in one window, from `backend/`:
-
-   ```powershell
-   .venv\Scripts\python.exe -m uvicorn app.main:app --reload
-   ```
-
-4. And the website in another window, from the root. Then open http://localhost:3000.
+3. Every time, from the root. Then open http://localhost:3000.
 
    ```powershell
-   pnpm dev
+   backend\.venv\Scripts\python.exe dev.py
    ```
+
+   It fills in `.env.local` and any value that is still empty, checks Supabase and Gemini, and runs the API and the website. `--check` stops after the checks. The API prints one line per request: `ms=` is the time it took, `code=` the error.
 
 If PowerShell refuses to run `npm` or `pnpm` because scripts are disabled, use `npm.cmd` and `pnpm.cmd`.
 

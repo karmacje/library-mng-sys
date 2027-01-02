@@ -1,0 +1,219 @@
+# Improvements workflow: clean titles, cover photos, Excel import
+
+Written after the first scan of real books on the real account. Three features, each built in its own worktree and branch by one implementation agent, then checked by one tester. The coordinator merges them.
+
+| Role | Does |
+|---|---|
+| Coordinator (the session that starts the agents) | Prepares the worktrees, asks the owner for the Excel file, starts the agents, merges, applies migrations to the real project, does the final check |
+| Implementation agent, one per feature | Builds one feature with its unit tests, fixes what the tester finds, commits on its branch |
+| Tester, one per feature | Uses the feature as a real user would, writes and runs its Playwright tests. Edits only tests |
+
+Contract: [PARENT-SPEC.md](PARENT-SPEC.md). This file wins where it says something else: it changes two old rules, "cover images are never stored" and "keep punctuation" in matching. The way of working of [FRONTEND-WORKFLOW.md](FRONTEND-WORKFLOW.md) still holds ("Handing over to the tester", the test helpers), except that **agents do not push**: only the coordinator does.
+
+## What the owner asked for
+
+| ID | Wish | Feature |
+|---|---|---|
+| IM-1 | A title that is easy to read: "The Authentic Career: Following the Path of…", not "THE AUTHENTIC CAREER Following the Path of…" | Titles |
+| IM-2 | The scanned photo beside each Book in the Catalog, as proof of the scan | Photos |
+| IM-3 | A Book with several copies stays one entry, and its photos can be paged through | Photos |
+| IM-4 | Import of an Excel file with more than 9,900 books, with tabs per genre and sub-genre | Import |
+
+## Stages
+
+| Stage | Who | Starts when |
+|---|---|---|
+| 0 Prepare | Coordinator | At once. Commits this file, `dev.py` and `README.md`, makes the worktrees, **asks the owner for the Excel file** |
+| 1 Titles and Photos | Two implementation agents at once, each followed by its tester | Stage 0. Does not wait for the Excel file |
+| 2 Import | One implementation agent, then its tester | The owner has shared the file |
+| 3 Merge | Coordinator: Titles, then Photos, then Import | Each when its tester has nothing open |
+| 4 Real data | Coordinator and the owner | All checks pass on `prototype` |
+
+Import is not merged before it is finished. Before its last test run it is rebased on `prototype` with Titles and Photos in it.
+
+## Who owns which files
+
+Edit only your own files. If another file really needs a change, make it as small as possible, in its own commit, and name it in the last message.
+
+| | Titles | Photos | Import |
+|---|---|---|---|
+| Branch | `feature/titles` | `feature/photos` | `feature/excel-import` |
+| Migration | `20270102000100_titles.sql` | `20270102000200_photos.sql` | `20270102000300_import.sql` |
+| Backend | `ai/extract_prompt.py`, `book_match` in `routers/classify.py` | `routers/save.py` | `routers/imports.py` (new), its line in `main.py`, `requirements.txt` |
+| Frontend | `lib/match.ts`, `components/book-title.tsx` (new), the title line of `components/catalog/book-list.tsx` | `lib/photos.ts` (new), `lib/save.ts`, `lib/types.ts`, `lib/demo-catalog.ts`, `components/review/review.tsx`, `components/capture/covers.tsx`, the rest of `components/catalog/` | `components/import/` (new), `lib/import.ts` (new), one button in `components/catalog/catalog.tsx` |
+| Backend tests | `test_titles.py` (new), `test_classify.py`, `test_extract.py` | `test_photos.py` (new), `test_save.py`, `tests/bootstrap.sql`, `test_db_schema.py` | `test_import.py` (new), its line in `test_db_schema.py` |
+| Vitest | `match` | `photos` (new) | `import` (new), if there is logic to test |
+| Playwright, `e2e/web/` | `titles` (new) | `photos` (new), `helpers.ts` | `import` (new) |
+| Ports `E2E_PORT`, `WEB_PORT` | 8131, 3111 | 8132, 3112 | 8133, 3113 |
+
+Applied migrations are never edited: the six old ones are on the real project. A function is changed with `create or replace` in the new migration, copied from its last version.
+
+---
+
+## Titles (IM-1)
+
+**What the AI returns.** No new field: the title stays one text, in one form.
+
+| On the cover | Saved title |
+|---|---|
+| THE AUTHENTIC CAREER / Following the Path of Self-Discovery… | The Authentic Career: Following the Path of Self-Discovery to Professional Fulfillment |
+| DIARY of a Wimpy Kid / THE LONG HAUL | Diary of a Wimpy Kid: The Long Haul |
+| TREASURE HUNTERS / DANGER DOWN THE NILE | Treasure Hunters: Danger Down the Nile |
+| THIS WOVEN KINGDOM | This Woven Kingdom |
+
+- The main title first, also when the cover prints a smaller line above it. Then `: ` and the subtitle, or the part's own title in a series.
+- Title case for English instead of capitals, for the author and publisher too: "Maggie Craddock". Names and words that are written in a special way stay: "McKay", "NASA", "iPhone". Other languages follow their own rules.
+- Advertising is not part of the title: "#1 bestseller", "Now a major film", "A novel".
+- The old rules stay: never invent, never complete what cannot be read, accents and punctuation kept.
+- Raise `EXTRACT_PROMPT_VERSION`. Otherwise cached readings keep the old form.
+
+**What the screen shows.** `BookTitle({ title })` shows the part before the first `: ` as the title, and the rest below it, smaller and muted. Without `: ` it shows the whole title. The accessible name of the button stays the full title. Used in the Catalog list. Edit fields show the one text.
+
+**Matching.** A Book saved as "THE AUTHENTIC CAREER Following…" must still be found when the new scan gives "The Authentic Career: Following…". So `book_match` treats `:` like a space, before it collapses spaces. All three copies change together: SQL, `routers/classify.py`, `lib/match.ts`. The unique index `books_match_idx` is built with this function, so the migration ends with `reindex index public.books_match_idx;`.
+
+Checklist:
+
+- [ ] The prompt holds the rules above, and its version is new (`test_titles.py::test_prompt_version`)
+- [ ] `a: b`, `a b` and `A :  B` match each other; `a-b` does not match `a b` (`test_titles.py::test_colon_is_a_space`, `tests/match.test.ts::colon`)
+- [ ] SQL, Python and TypeScript agree on the same list of examples (`test_titles.py::test_same_rule`)
+- [ ] A Book saved in capitals without a colon is found as a duplicate of its new form, and the unique index refuses it too (`test_titles.py::test_old_form_is_found`)
+- [ ] A title and its subtitle are two lines in the Catalog; a title without one is one line; 1,000 characters do not break the card **(phone)** (`titles.spec.ts::title and subtitle`)
+- [ ] **(live)** The owner's nine photos, or others like them, give clean titles
+
+---
+
+## Photos (IM-2, IM-3)
+
+**Where they are.** A private Supabase Storage bucket `covers`: JPEG only, 600 KB at most. The browser uploads and reads directly with the owner's session. The backend never sees them, so its 4 MB limit does not matter.
+
+- Path: `<user id>/<receipt>.jpg`. Every scanned row already has its own `receipt`, also when it only adds a copy. So one Book gets one photo per scanned copy, without a new table.
+- Policies on `storage.objects` for `authenticated`: select, insert, update and delete, each only when `bucket_id = 'covers'`, the first folder is `(select auth.uid())::text` and `(select public.my_library()) is not null`. Update also has `with check`.
+- `receipts` gets `photo boolean not null default false` and `created_at timestamptz not null default now()`. The owner may read `receipts` (policy and grant), but still not write it.
+- `save_books` takes `photo` per item and stores it in the receipt.
+- `book_json` gets `photos`: the paths of this Book's photos, oldest first, `[]` without any.
+
+**API.** `SaveItem` has an optional `photo` (boolean, default false). A Book has `photos: string[]`. Nothing else changes. CSV stays the same.
+
+**Saving.** `lib/photos.ts`:
+
+| Function | Does |
+|---|---|
+| `uploadPhotos(rows, getPhoto)` | Uploads the photos of the rows that will be saved, at most four at once, overwriting. Tries each twice. Returns the receipts that worked |
+| `signPhotos(paths)` | Links that work for an hour, for all paths in one request |
+| `removePhotos(paths)` | After a Book is deleted. A failure is ignored |
+
+Upload comes first, then the save. **A photo that cannot be uploaded never stops the save**: the row is saved without it, and the message says so ("9 books added. 2 photos could not be kept."). The photos in the browser are deleted only after the save, as now. A save that is tried again uploads the same paths again, which changes nothing.
+
+**In the Catalog.**
+
+- List: a small photo (3:4) at the left of each Book, on cards and in the wide list. Without a photo: a quiet placeholder of the same size. Load them lazily.
+- Several photos: a badge with the number on the small photo.
+- Opening a Book shows the photo large above the fields. With several: **Previous** and **Next**, "Photo 2 of 3", arrow keys while it has the focus. Tapping the large photo opens it at full size.
+- One `signPhotos` call per page of the Catalog, not one per Book. A link that has expired is signed again once.
+- Deleting a Book deletes its photos, and the question says so.
+- Demo: no photos, always `[]`.
+
+Also fix in `components/capture/covers.tsx`: at 1024 px the photo (135 px) is wider than its card (125 px), because the two buttons below stretch the grid column.
+
+Tests have no Storage. `tests/bootstrap.sql` gets the smallest `storage` schema that the migration needs (`buckets`, `objects`, `foldername`). `helpers.ts` gets `mockStorage(page)`, which answers `**/storage/v1/**` and can be told to fail.
+
+Checklist:
+
+- [ ] The owner can write and read only below the own folder of `covers`; a stranger and a visitor can do nothing (`test_photos.py::test_storage_policies`)
+- [ ] A save with `photo` gives the Book its path; a second copy adds a second one, oldest first; a repeated save adds none (`test_photos.py::test_photos_of_book`)
+- [ ] The owner can read `receipts` and not write it (`test_db_schema.py::test_no_direct_writes`)
+- [ ] A save without `photo` still works (`test_save.py`, unchanged tests)
+- [ ] Scan, save, open the Catalog: the photo is there **(phone)** (`photos.spec.ts::photo in the catalog`)
+- [ ] Three copies: one entry, badge 3, paging by button and by key, ends are disabled **(phone)** (`photos.spec.ts::several copies`)
+- [ ] A failed upload saves the Book and says so (`photos.spec.ts::failed upload`)
+- [ ] A Book without a photo, and one whose photo is gone from Storage, show the placeholder (`photos.spec.ts::no photo`)
+- [ ] Deleting a Book asks Storage to delete its photos (`photos.spec.ts::delete`)
+- [ ] The demo sends nothing to Storage (`photos.spec.ts::demo`)
+- [ ] A cover card is never narrower than its photo, at 390, 1024 and 1280 px **(phone)** (`photos.spec.ts::cover cards`)
+- [ ] **(live)** A real photo is uploaded, shown and deleted again
+
+Known limits: the nine Books saved before this have no photo, because their photos were deleted from the browser after the save. The free plan holds 1 GB, which is at least 1,700 photos at the largest size and several times that at the usual one. A scan that is discarded after a failed save can leave unused photos behind.
+
+---
+
+## Import (IM-4)
+
+**The file comes first.** No code before it has been read. The repository is public and the file is the owner's: it stays outside the repository, and no title, author or tab content from it goes into a commit, a test or this file. Tests make their own small workbooks.
+
+Step 1, the implementation agent reads the file and reports to the coordinator:
+
+- Every tab: name, header row, columns, number of rows, merged cells, empty or total rows.
+- Which tab is which genre and sub-genre, and which ones have no match in the app.
+- Missing titles, odd copies ("2 pcs", blank, 0), titles in capitals, rows that are the same book, also across tabs.
+- What is unclear. The coordinator asks the owner, in one go. **Building starts after the answers.** The decisions, without book data, are added to this section.
+
+Step 2, build. These points are fixed, the rest follows from the file:
+
+| Point | Decision |
+|---|---|
+| Where | **Import** beside **Export CSV** in the Catalog, also shown while the Catalog is empty. Owner only |
+| Flow | Choose the file, see a preview, press **Import**. Nothing is written before that |
+| Preview | Per tab: rows found, genre and sub-genre (a list to change it), new Books, already in the Catalog, and rows that cannot be imported, each with its row number and reason |
+| Reading | On the backend with `openpyxl` (`read_only`, `data_only`). The file is sent as it is, not as JSON: `middleware.py` refuses a JSON body with more than 1,000 fields. Requests stay under 4 MB. The unpacked size and the number of rows are limited, because a small file can unpack to a huge one |
+| Same book twice in the file | One Book, copies added up |
+| Book already in the Catalog | Left as it is, and counted in the result. So importing the same file twice changes nothing |
+| Writing | One database function, `import_books`, in one transaction: all or nothing. Set-based, not row by row: Supabase ends a statement after 8 seconds, and the backend's client gives up after 10 |
+| Rules | The same checks as `save_books`: owner only, library lock, title not blank, copies 1 to 1,000,000, sub-genre exists. The server repeats every check when importing and does not trust the preview |
+| History | One row per import, with the number and the IDs of the new Books, so that an import can be undone by hand |
+| AI | None. 9,900 titles would use up the free quota. Cleaning is limited to rules that cannot damage a title, and is agreed with the owner first |
+| Photos | None. Imported Books show the placeholder |
+
+Checklist:
+
+- [ ] A workbook with several tabs gives the right genre, sub-genre and numbers in the preview (`test_import.py::test_preview`)
+- [ ] The preview writes nothing (`test_import.py::test_preview_writes_nothing`)
+- [ ] Import, then the same file again: the second time 0 new Books, copies unchanged (`test_import.py::test_twice`)
+- [ ] The same book in two rows or two tabs is one Book with the copies added up (`test_import.py::test_same_book`)
+- [ ] One bad row in the database step means nothing is saved (`test_import.py::test_all_or_nothing`)
+- [ ] 10,000 rows are imported in under 5 seconds on the local database, and the Catalog then lists, searches and exports them, each under 1 second (`test_import.py::test_ten_thousand`)
+- [ ] Not an Excel file, a damaged or protected one, an empty one, one that is too large or unpacks to too much: a clear error each (`test_import.py::test_bad_files`)
+- [ ] A stranger gets 403, a visitor 401, and the demo has no button (`test_import.py::test_owner_only`, `import.spec.ts::demo`)
+- [ ] Choose, preview, change a genre, import, see the Books in the Catalog **(phone)** (`import.spec.ts::import`)
+- [ ] A double tap, a reload and a lost connection in the middle never import twice (`import.spec.ts::interrupted`)
+- [ ] The preview of the owner's real file has the same number of rows as the file, counted in another way. Run on the local test database only
+- [ ] **(live)** The owner imports the real file
+
+---
+
+## Setup of a worktree
+
+From the main folder: `git worktree add <folder> -b <branch> prototype`, then in the new folder `pnpm install --frozen-lockfile`. For the backend, Titles and Photos can use the Python of the main folder (`PYTHON=<its full path>` for Playwright). Import makes its own `.venv`, because it adds a package.
+
+The main folder runs the live app with `dev.py` and the real keys. Agents never work in it, never copy its `.env` files, and never call the real Supabase, Gemini or Storage.
+
+## Checks
+
+While building, only your own tests. Before handing over to the coordinator: `pnpm check`, all backend tests, `ruff check .` and `ruff format --check .`, and your own Playwright files. The coordinator runs the full Playwright suite after each merge.
+
+- Run parts that do not depend on each other side by side, but at most two browser suites at once on this PC: each one needs a build, a database and a browser.
+- Changing `book_json`, `save_books` or `book_match` can break tests of other features. Fix the test only if this file says the behaviour changes.
+
+## Merging, by the coordinator
+
+For Titles, then Photos, then Import:
+
+1. Read the whole diff once. Check the ownership table, the grants of every new function, and that no key and no data of the owner is in it.
+2. Rebase the branch on `prototype`, run all checks, and `git merge --ff-only`.
+3. Apply the migration to the real project **before** the merged code runs there: the live app in the main folder reloads by itself. Before Titles, check that no two saved Books become equal under the new rule, or the reindex fails.
+4. Compare the functions in the database with the file, and run Supabase's security check.
+5. Push `prototype`. Never `main`, never by force, no pull request.
+
+Afterwards: update PRD (sections on photos and the later import), PARENT-SPEC (Book, `SaveItem`, the two changed rules, the import endpoint), and tick the checklists here. Remove the worktrees and branches that are merged.
+
+- Commits carry the repository owner's name only: no co-author lines and no mention of an AI tool, in messages, code or branch names.
+
+## Real data, with the owner
+
+1. **The nine old titles.** The coordinator shows the owner a list, old title and new title, and changes them only after a yes, through `edit_book`, so that the history has them.
+2. Scan two books and save them. Scan one of them again and choose **Add copy**. The Catalog shows one entry with two photos.
+3. Before the import: export the Catalog as CSV, as a backup.
+4. **Ask the owner to import the Excel file.** Compare the result with the preview. Look at 20 Books from different tabs together.
+
+## Last message of each agent
+
+Commit IDs on its branch, open checklist items and why, changes to files it does not own, how long its tests take, and anything the next one must know.
