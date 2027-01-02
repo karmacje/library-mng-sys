@@ -54,18 +54,24 @@ function readLast(ownerKey: string): State | null {
   }
 }
 
-export async function loadState(ownerKey: string): Promise<State | null> {
-  const state = readLast(ownerKey);
-  if (state) {
-    await storeState(ownerKey, state).then(
-      () => dropLast(ownerKey),
-      () => {}, // Still in `localStorage`.
-    );
-    return state;
-  }
+/** Changes nothing, so that a page whose batch is open in another tab can look too. */
+export async function readState(ownerKey: string): Promise<State | null> {
+  const last = readLast(ownerKey);
+  if (last) return last;
   const tx = (await database()).transaction("batches");
   const [current, next] = await Promise.all([tx.store.get([ownerKey, "current"]), tx.store.get([ownerKey, "next"])]);
   return current ? { current, next: next ?? null } : null;
+}
+
+/** For the page that may change the batch. Also moves what a closed page left behind into the database. */
+export async function loadState(ownerKey: string): Promise<State | null> {
+  const last = readLast(ownerKey);
+  if (!last) return readState(ownerKey);
+  await storeState(ownerKey, last).then(
+    () => dropLast(ownerKey),
+    () => {}, // Still in `localStorage`.
+  );
+  return last;
 }
 
 export async function storeState(ownerKey: string, { current, next }: State): Promise<void> {
@@ -88,6 +94,15 @@ export async function putPhoto(ownerKey: string, coverId: string, photo: Blob): 
 export async function deletePhotos(ownerKey: string, coverIds: string[]): Promise<void> {
   const tx = (await database()).transaction("covers", "readwrite");
   await Promise.all([...coverIds.map((id) => tx.store.delete([ownerKey, id])), tx.done]);
+}
+
+/** Deletes the photos that no row of either batch has. Only safe while no photo is being added. */
+export async function deleteLoosePhotos(ownerKey: string, state: State | null): Promise<void> {
+  const rows = state ? [...state.current.rows, ...(state.next?.rows ?? [])] : [];
+  const used = new Set(rows.map((row) => row.coverId));
+  const keys = await (await database()).getAllKeys("covers", allOf(ownerKey));
+  const loose = keys.map(([, coverId]) => coverId).filter((id) => !used.has(id));
+  if (loose.length) await deletePhotos(ownerKey, loose);
 }
 
 /** Every batch and photo of one owner, for signing out. */

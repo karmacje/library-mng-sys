@@ -1,5 +1,6 @@
 import { review, type ReviewAction } from "@/lib/batch-review";
 import { scan, type ScanAction } from "@/lib/batch-scan";
+import type { Mode } from "@/lib/session";
 import type { Book } from "@/lib/types";
 
 /** Batch types and the one reducer. Pure: no browser calls. */
@@ -50,6 +51,10 @@ export type CaptureAction =
   | { type: "load"; state: State }
   /** New covers, for the batch that is open. */
   | { type: "add"; rows: Row[] }
+  /** A cover of the batch that is open gets another photo and keeps its place. */
+  | { type: "retake"; rowId: string; coverId: string }
+  /** Takes a cover out of the batch that is open. */
+  | { type: "remove"; rowId: string }
   /** `current` is saved or discarded: `next` takes its place. */
   | { type: "clear" }
   /** The genre list changed. Holds every sub-genre that exists. */
@@ -79,6 +84,11 @@ export const newRow = (values: Partial<Row> = {}): Row => ({
   ...values,
 });
 
+export const batchLimit = (mode: Mode) => (mode === "demo" ? 5 : 30);
+
+/** The batch that takes new covers: `next`, which may not exist yet, once **Scan** was tapped. */
+export const openBatch = ({ current, next }: State): Batch | null => (current.phase === "collecting" ? current : next);
+
 /** Each part returns the same state for an action it does not know. */
 export const reduce = (state: State, action: Action): State =>
   review(scan(capture(state, action), action), action);
@@ -87,14 +97,14 @@ function capture(state: State, action: Action): State {
   switch (action.type) {
     case "load":
       return action.state;
-    case "add": {
-      const { current } = state;
-      if (current.phase === "collecting") {
-        return { ...state, current: { ...current, rows: [...current.rows, ...action.rows] } };
-      }
-      const next = state.next ?? newBatch();
-      return { ...state, next: { ...next, rows: [...next.rows, ...action.rows] } };
+    case "add":
+      return changeOpen(state, (rows) => [...rows, ...action.rows]);
+    case "retake": {
+      const { rowId, coverId } = action;
+      return changeOpen(state, (rows) => rows.map((row) => (row.id === rowId ? { ...row, coverId } : row)));
     }
+    case "remove":
+      return changeOpen(state, (rows) => rows.filter((row) => row.id !== action.rowId));
     case "clear":
       return { current: state.next ?? newBatch(), next: null };
     case "genres": {
@@ -106,6 +116,15 @@ function capture(state: State, action: Action): State {
     default:
       return state;
   }
+}
+
+/** A `next` batch exists only while it has covers. */
+function changeOpen(state: State, change: (rows: Row[]) => Row[]): State {
+  const { current } = state;
+  if (current.phase === "collecting") return { ...state, current: { ...current, rows: change(current.rows) } };
+  const next = state.next ?? newBatch();
+  const rows = change(next.rows);
+  return { ...state, next: rows.length ? { ...next, rows } : null };
 }
 
 /** Rows whose sub-genre is gone lose it and are highlighted. A Catalog match goes too: its Book was moved. */

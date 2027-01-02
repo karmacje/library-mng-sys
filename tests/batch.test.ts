@@ -1,6 +1,6 @@
 import { describe, expect, test } from "vitest";
 
-import { newBatch, newRow, newState, reduce, type State } from "@/lib/batch";
+import { batchLimit, newBatch, newRow, newState, openBatch, reduce, type State } from "@/lib/batch";
 import type { Book } from "@/lib/types";
 
 const state = (current: Partial<State["current"]>, next: State["next"] = null): State => ({
@@ -24,6 +24,29 @@ test("next batch", () => {
     expect(both.next).toMatchObject({ phase: "collecting", rows: [b, c] });
     expect(reduce(both, { type: "clear" })).toEqual({ current: both.next, next: null });
   }
+});
+
+test("remove and retake change the open batch only", () => {
+  const [a, b, c] = [newRow(), newRow(), newRow()];
+  const open = state({ rows: [a, b, c] });
+  const retaken = reduce(open, { type: "retake", rowId: b.id, coverId: "new" });
+  expect(retaken.current.rows).toEqual([a, { ...b, coverId: "new" }, c]);
+  expect(reduce(open, { type: "remove", rowId: b.id }).current.rows).toEqual([a, c]);
+
+  const closed = state({ phase: "scanning", rows: [a] }, { ...newBatch(), rows: [b] });
+  for (const rowId of [a.id, "nobody"]) {
+    expect(reduce(closed, { type: "remove", rowId })).toEqual(closed);
+    expect(reduce(closed, { type: "retake", rowId, coverId: "new" })).toEqual(closed);
+  }
+  expect(reduce(closed, { type: "remove", rowId: b.id })).toEqual({ current: closed.current, next: null });
+});
+
+test("the open batch and its limit", () => {
+  const next = newBatch();
+  expect(openBatch(state({ id: "one" }, next))?.id).toBe("one");
+  expect(openBatch(state({ phase: "review" }, next))).toBe(next);
+  expect(openBatch(state({ phase: "review" }))).toBeNull();
+  expect([batchLimit("owner"), batchLimit("demo")]).toEqual([30, 5]);
 });
 
 describe("deleted genres", () => {
