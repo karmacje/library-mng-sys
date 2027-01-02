@@ -113,7 +113,7 @@ function BatchScan() {
       {/* Always there, because a status is only announced when it changes inside the page. */}
       <section
         aria-label={label ? "Scan" : undefined}
-        className={label ? "grid gap-3 rounded-2xl border border-line bg-paper p-4" : "sr-only"}
+        className={label ? "grid gap-3 rounded-2xl border border-line bg-paper p-4 md:p-6" : "sr-only"}
       >
         <p role="status" className={`font-medium ${status ? "" : "sr-only"}`}>
           {status}
