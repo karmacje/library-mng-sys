@@ -12,9 +12,15 @@ const EXCEL = ".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml
 export function ImportDialog({ onClose }: { onClose: () => void }) {
   const input = useRef<HTMLInputElement>(null);
   const [chosen, setChosen] = useState<{ file: File; id: string } | null>(null);
+  const stay = useRef<() => boolean>(null);
+  function close() {
+    // After a second Escape the browser has closed it already.
+    if (input.current!.closest("dialog")!.open && stay.current?.()) return;
+    onClose();
+  }
   const choose = () => input.current!.click();
   return (
-    <Dialog open onClose={onClose} title="Import books" wide={!!chosen}>
+    <Dialog open onClose={close} title="Import books" wide={!!chosen}>
       <input
         ref={input}
         type="file"
@@ -29,7 +35,7 @@ export function ImportDialog({ onClose }: { onClose: () => void }) {
         }}
       />
       {chosen ? (
-        <ImportFile key={chosen.id} {...chosen} onChoose={choose} onClose={onClose} />
+        <ImportFile key={chosen.id} {...chosen} onChoose={choose} onClose={onClose} stay={stay} />
       ) : (
         <ImportStart onChoose={choose} />
       )}

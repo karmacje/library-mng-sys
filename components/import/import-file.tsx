@@ -1,6 +1,6 @@
 "use client";
 
-import { memo, useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
+import { memo, type Ref, useCallback, useEffect, useId, useImperativeHandle, useMemo, useRef, useState } from "react";
 
 import { focusIfLost } from "@/components/genres/focus";
 import { singleTap } from "@/components/genres/single-tap";
@@ -18,14 +18,16 @@ import {
   done,
   fingerprint,
   type ImportBlock,
+  genresToSend,
   importBooks,
   type ImportPreview,
+  needsGenre,
   previewImport,
   readFile,
   summary,
   withFixes,
 } from "@/lib/import";
-import { allFixes, isOpen, look, NO_WORK, restWords, toCases, type Work } from "@/lib/import-check";
+import { isOpen, look, NO_WORK, restWords, settle, toCases, type Work } from "@/lib/import-check";
 import { useMessages } from "@/lib/messages";
 import { isUnclear } from "@/lib/save";
 import { useOwnerKey } from "@/lib/session";
@@ -39,12 +41,14 @@ type Props = {
   /** Opens the file picker again. */
   onChoose: () => void;
   onClose: () => void;
+  /** Gets a function that says if the dialog has to stay open, because typed text would be lost. */
+  stay: Ref<() => boolean>;
 };
 
 type Failure = { error: ApiError; again: () => Promise<void> };
 
 /** One file: what is in it, what looks wrong, the genres, and **Check again** or **Import**. */
-export function ImportFile({ file, id, onChoose, onClose }: Props) {
+export function ImportFile({ file, id, onChoose, onClose, stay }: Props) {
   const { genres, reload: reloadGenres } = useTaxonomy();
   const { showError, showInfo } = useMessages();
   // Of the one who chose the file: never changes, also when another tab signs out.
@@ -70,13 +74,13 @@ export function ImportFile({ file, id, onChoose, onClose }: Props) {
   const maybeSaved = useRef(false);
 
   /** Asks what an import with these fixes would do, and shows it. */
-  const check = useCallback(async ({ fixes, fine }: Work, signal: AbortSignal) => {
-    const answer = await previewImport(withFixes(source.current!.data, fixes), signal);
+  const check = useCallback(async (next: Work, signal: AbortSignal) => {
+    const answer = await previewImport(withFixes(source.current!.data, next.fixes), signal);
     signal.throwIfAborted();
     setNotRead(null);
     setPreview(answer);
-    setHidden(fine);
-    setWork({ ...NO_WORK, fixes, fine });
+    setHidden(next.fine);
+    setWork(next);
   }, []);
 
   const read = useCallback(
@@ -89,7 +93,10 @@ export function ImportFile({ file, id, onChoose, onClose }: Props) {
         const { hash } = source.current;
         const kept = hash ? readImport(ownerKey, hash) : null;
         setRestored(!!kept);
-        await check(kept ? { ...NO_WORK, fixes: kept.fixes, fine: kept.fine } : NO_WORK, signal);
+        await check(
+          kept ? { ...NO_WORK, fixes: kept.fixes, typed: kept.typed ?? [], fine: kept.fine } : NO_WORK,
+          signal,
+        );
         setHomes(kept?.homes ?? {});
       } catch (reason) {
         if (signal.aborted) return;
@@ -109,7 +116,9 @@ export function ImportFile({ file, id, onChoose, onClose }: Props) {
 
   useEffect(() => {
     const hash = source.current?.hash;
-    if (preview && hash) keepImport(ownerKey, { file: hash, fixes: allFixes(work), fine: work.fine, homes });
+    if (!preview || !hash) return;
+    const { fixes, typed, fine } = settle(work);
+    keepImport(ownerKey, { file: hash, fixes, typed, fine, homes });
   }, [ownerKey, preview, work, homes]);
 
   // **Show them again** is gone then.
@@ -122,9 +131,13 @@ export function ImportFile({ file, id, onChoose, onClose }: Props) {
   function isUnfinished() {
     const form = top.current!.closest("dialog")!.querySelector<HTMLFormElement>("form[data-unfinished]");
     setUnfinished(form?.dataset.unfinished ?? "");
-    form?.querySelector("input")!.focus();
-    return !!form;
+    if (!form) return false;
+    form.closest("details")!.open = true;
+    form.querySelector("input")!.focus();
+    return true;
   }
+  // The second try closes the dialog.
+  useImperativeHandle(stay, () => () => !unfinished && isUnfinished());
 
   const places = new Set(genres?.flatMap(({ subgenres }) => subgenres.map((place) => place.id)));
   /** A genre that was deleted in the meantime counts as not chosen. */
@@ -195,15 +208,17 @@ export function ImportFile({ file, id, onChoose, onClose }: Props) {
   function start() {
     if (isUnfinished()) return;
     setTried(true);
-    const missing = chosen.indexOf(null);
-    if (missing >= 0) return list.current!.querySelectorAll("select")[missing].focus();
+    const [any = null] = places;
+    const sent = genresToSend(preview!.blocks, chosen, any);
+    const missing = sent.findIndex((genre, i) => !genre && needsGenre(preview!.blocks[i]));
+    if (missing >= 0) return list.current!.querySelector<HTMLElement>(`[data-list="${missing}"] select`)!.focus();
     return press("import", () =>
-      send(withFixes(source.current!.data, work.fixes), chosen as string[], maybeSaved.current),
+      send(withFixes(source.current!.data, work.fixes), sent as string[], maybeSaved.current),
     );
   }
 
   async function checkAgain() {
-    await check({ ...work, fixes: allFixes(work) }, closing.current!.signal);
+    await check(settle(work), closing.current!.signal);
     setRestored(false);
     top.current!.closest("dialog")!.scrollTo(0, 0); // To the new numbers.
   }
@@ -216,7 +231,11 @@ export function ImportFile({ file, id, onChoose, onClose }: Props) {
   }
 
   return (
-    <div className="grid grid-cols-[minmax(0,1fr)] gap-4" onClickCapture={() => setUnfinished("")}>
+    <div
+      className="grid grid-cols-[minmax(0,1fr)] gap-4"
+      onClickCapture={() => setUnfinished("")}
+      onInput={() => setUnfinished("")}
+    >
       <p ref={top} tabIndex={-1} className="text-sm wrap-anywhere text-muted">
         {file.name}
       </p>
@@ -325,7 +344,7 @@ export function ImportFile({ file, id, onChoose, onClose }: Props) {
               </Button>
             </>
           ) : (
-            <Button variant="secondary" onClick={onChoose}>
+            <Button variant="secondary" onClick={() => isUnfinished() || onChoose()}>
               Choose another file
             </Button>
           )}
@@ -414,32 +433,34 @@ const Block = memo(function Block({ i, block, first, genres, value, disabled, er
   return (
     <>
       {first && <h3 className="mt-2 text-sm font-semibold wrap-anywhere text-muted">{`Tab: ${block.tab.trim()}`}</h3>}
-      <div role="group" aria-labelledby={id} className="grid gap-2 rounded-2xl border border-line p-3">
+      <div role="group" aria-labelledby={id} data-list={i} className="grid gap-2 rounded-2xl border border-line p-3">
         <div>
           <p id={id} className="font-medium wrap-anywhere">
             {block.heading}
           </p>
           <p className="text-sm text-muted">{blockLine(block)}</p>
         </div>
-        <Field label="Genre" error={error}>
-          {(props) => (
-            <select
-              {...props}
-              // Not behind the button at the bottom when it gets the focus.
-              className={`${props.className} scroll-mb-40`}
-              disabled={disabled}
-              value={value ?? ""}
-              onChange={(event) => onChoose(i, event.target.value)}
-            >
-              {!value && <option value="">Choose a genre</option>}
-              {genres?.flatMap((genre) =>
-                genre.subgenres.map((place) => (
-                  <option key={place.id} value={place.id}>{`${genre.name}: ${place.name}`}</option>
-                )),
-              )}
-            </select>
-          )}
-        </Field>
+        {needsGenre(block) && (
+          <Field label="Genre" error={error}>
+            {(props) => (
+              <select
+                {...props}
+                // Not behind the button at the bottom when it gets the focus.
+                className={`${props.className} scroll-mb-40`}
+                disabled={disabled}
+                value={value ?? ""}
+                onChange={(event) => onChoose(i, event.target.value)}
+              >
+                {!value && <option value="">Choose a genre</option>}
+                {genres?.flatMap((genre) =>
+                  genre.subgenres.map((place) => (
+                    <option key={place.id} value={place.id}>{`${genre.name}: ${place.name}`}</option>
+                  )),
+                )}
+              </select>
+            )}
+          </Field>
+        )}
       </div>
     </>
   );

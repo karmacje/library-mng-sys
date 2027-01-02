@@ -39,11 +39,13 @@ export type Issue = { kind: Kind; rows: IssueRow[]; text?: string };
 export type Fixes = Record<string, RowFix>;
 /** An issue with a name that stays the same as long as its rows do. */
 export type Case = Issue & { id: string };
-/** One press of a button. `row` is null when it was for the whole case. */
-type Step = { id: string; row: string | null; changes: Fixes };
+/** One press of a button. `row` is null when it was for the whole case. `typed`: see `Work`. */
+type Step = { id: string; row: string | null; changes: Fixes; typed: string[] };
 export type Work = {
   /** What the last check was made with, and the only thing that is imported. */
   fixes: Fixes;
+  /** The fields in it that the owner typed, as "0:12 title". A suggestion for many rows never replaces them. */
+  typed: string[];
   /** The rows that lose their fix with the next check. */
   undone: string[];
   /** What was done since. */
@@ -51,7 +53,7 @@ export type Work = {
   /** The IDs of the cases that are fine. */
   fine: string[];
 };
-export const NO_WORK: Work = { fixes: {}, undone: [], steps: [], fine: [] };
+export const NO_WORK: Work = { fixes: {}, typed: [], undone: [], steps: [], fine: [] };
 
 export const rowKey = ({ block, row }: { block: number; row: number }) => `${block}:${row}`;
 
@@ -94,6 +96,32 @@ export function allFixes({ fixes, undone, steps }: Work): Fixes {
   return merge(left, steps);
 }
 
+const fieldKey = (row: string, field: string) => `${row} ${field}`;
+
+/** The typed fields as of now. A suggestion that the owner used for one row replaces what was typed there. */
+function typedFields({ typed, undone, steps }: Work): Set<string> {
+  const all = new Set(typed.filter((one) => !undone.includes(one.split(" ")[0])));
+  for (const step of steps) {
+    const own = new Set(step.typed);
+    for (const [row, fix] of Object.entries(step.changes)) {
+      for (const field of Object.keys(fix)) {
+        const key = fieldKey(row, field);
+        if (own.has(key)) all.add(key);
+        else all.delete(key);
+      }
+    }
+  }
+  return all;
+}
+
+/** Everything that was decided, as the next check has it. */
+export const settle = (work: Work): Work => ({
+  ...NO_WORK,
+  fixes: allFixes(work),
+  typed: [...typedFields(work)],
+  fine: work.fine,
+});
+
 /** If a check is needed before the import. */
 export const isOpen = ({ undone, steps }: Work) => undone.length > 0 || steps.length > 0;
 
@@ -111,13 +139,17 @@ const TOGETHER: readonly Kind[] = ["alike", "repeated"];
 export type Seen = {
   /** What changes in each row since the last check. The texts of the rows have the older fixes in them. */
   changes: Fixes;
+  /** The fields that the owner typed. */
+  typed: Set<string>;
   /** The cases that need no second look. */
   done: Set<string>;
   /** Those with a row that loses its fix: their texts are only right again after the next check. */
   stale: Set<string>;
 };
 
-export function look(cases: Case[], { undone, steps, fine }: Work): Seen {
+export function look(cases: Case[], work: Work): Seen {
+  const { undone, steps, fine } = work;
+  const typed = typedFields(work);
   const back = new Set(undone);
   const stale = new Set(cases.filter(({ rows }) => rows.some((row) => back.has(rowKey(row)))).map(({ id }) => id));
   const changes = merge({}, steps);
@@ -127,12 +159,15 @@ export function look(cases: Case[], { undone, steps, fine }: Work): Seen {
     if (row === null) whole.add(id);
     else touched.add(`${id} ${row}`);
   }
-  const done = cases.filter(({ id, kind, rows }) => {
+  const done = cases.filter((one) => {
+    const { id, kind, rows } = one;
     if (whole.has(id) || stale.has(id)) return true;
+    // The owner typed everything that would be suggested.
+    if (rows.some(({ fix }) => fix) && !hasSuggestion(one, typed)) return true;
     const left = rows.filter((row) => !changes[rowKey(row)]?.skip && !touched.has(`${id} ${rowKey(row)}`));
     return left.length <= (TOGETHER.includes(kind) ? 1 : 0);
   });
-  return { changes, done: new Set(done.map(({ id }) => id)), stale };
+  return { changes, typed, done: new Set(done.map(({ id }) => id)), stale };
 }
 
 /** What was done to the case as a whole. */
@@ -140,22 +175,43 @@ export const decision = ({ id }: Case, { steps, fine }: Work) =>
   fine.includes(id) ? "fine" : steps.some((step) => step.id === id && step.row === null) ? "changed" : null;
 
 /** Takes the place of what the same case, or the same row of it, said before. */
-export const change = (work: Work, { id }: Case, row: string | null, changes: Fixes): Work => ({
+export const change = (work: Work, { id }: Case, row: string | null, changes: Fixes, typed: string[] = []): Work => ({
   ...work,
-  steps: [...work.steps.filter((step) => step.id !== id || step.row !== row), { id, row, changes }],
+  steps: [...work.steps.filter((step) => step.id !== id || step.row !== row), { id, row, changes, typed }],
 });
+
+/** The fields of these changes, for `typed`. Without those that say the same as `old`. */
+export const fieldsOf = (changes: Fixes, old?: Texts) =>
+  Object.entries(changes).flatMap(([row, fix]) =>
+    FIELDS.filter((field) => fix[field] !== undefined && fix[field] !== old?.[field]).map((field) =>
+      fieldKey(row, field),
+    ),
+  );
 
 export const leaveOut = (rows: IssueRow[]): Fixes =>
   Object.fromEntries(rows.map((row) => [rowKey(row), { skip: true }]));
 
-export const hasSuggestion = ({ rows }: Case) => rows.some(({ fix }) => fix);
+/** The suggestion for a row, without the fields in `typed`. */
+export function suggestionFor(row: IssueRow, typed: Set<string>): RowFix | undefined {
+  const open = Object.entries(row.fix ?? {}).filter(([field]) => !typed.has(fieldKey(rowKey(row), field)));
+  return open.length ? Object.fromEntries(open) : undefined;
+}
 
-export function suggest(work: Work, cases: Case[]): Work {
+export const hasSuggestion = ({ rows }: Case, typed: Set<string>) => rows.some((row) => suggestionFor(row, typed));
+
+/** `typed`: the fields that stay as they are. */
+export function suggest(work: Work, cases: Case[], typed: Set<string>): Work {
   const ids = new Set(cases.map(({ id }) => id));
   const steps = cases.map(({ id, rows }) => ({
     id,
     row: null,
-    changes: Object.fromEntries(rows.flatMap((row) => (row.fix ? [[rowKey(row), row.fix]] : []))),
+    changes: Object.fromEntries(
+      rows.flatMap((row) => {
+        const fix = suggestionFor(row, typed);
+        return fix ? [[rowKey(row), fix]] : [];
+      }),
+    ),
+    typed: [],
   }));
   return { ...work, steps: [...work.steps.filter(({ id, row }) => row !== null || !ids.has(id)), ...steps] };
 }

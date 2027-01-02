@@ -111,7 +111,14 @@ export async function deleteLoosePhotos(ownerKey: string, state: State | null): 
 }
 
 /** What was done to one Excel file before its import. `file` is its SHA-256, `homes` the genres chosen by block. */
-export type ImportDraft = { file: string; fixes: Work["fixes"]; fine: string[]; homes: Record<number, string> };
+export type ImportDraft = {
+  file: string;
+  fixes: Work["fixes"];
+  /** Not in the first drafts. */
+  typed?: string[];
+  fine: string[];
+  homes: Record<number, string>;
+};
 const importKey = (ownerKey: string) => `lkks-import:${ownerKey}`;
 
 export function readImport(ownerKey: string, file: string): ImportDraft | null {

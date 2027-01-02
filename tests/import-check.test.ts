@@ -10,6 +10,7 @@ import {
   type Case,
   change,
   decision,
+  fieldsOf,
   fileWords,
   isOpen,
   type Issue,
@@ -21,7 +22,9 @@ import {
   readEdit,
   readSeries,
   restWords,
+  settle,
   suggest,
+  suggestionFor,
   toCases,
   toList,
   undo,
@@ -48,7 +51,7 @@ const pair = one({ kind: "repeated", rows: [row(3), row(8)] });
 
 describe("one fix for each row", () => {
   test("what several cases say about a row is merged, and each can be taken back alone", () => {
-    let work = suggest(NO_WORK, [capitals]);
+    let work = suggest(NO_WORK, [capitals], new Set());
     work = change(work, author, null, { "0:3": { author: "Bo Lind" } });
     expect(toList(allFixes(work))).toEqual([{ block: 0, row: 3, title: "Night Ferry", author: "Bo Lind" }]);
     expect(allFixes(undo(work, capitals, null))).toEqual({ "0:3": { author: "Bo Lind" } });
@@ -71,7 +74,7 @@ describe("one fix for each row", () => {
   });
 
   test("a row that is left out needs no second look in its other cases, and can be brought back from there", () => {
-    const work = change(suggest(NO_WORK, [capitals]), author, null, leaveOut(author.rows));
+    const work = change(suggest(NO_WORK, [capitals], new Set()), author, null, leaveOut(author.rows));
     expect(isDone(capitals, work)).toBe(true);
     const back = undo(change(NO_WORK, author, null, leaveOut(author.rows)), capitals, null);
     expect(allFixes(back)).toEqual({});
@@ -80,6 +83,41 @@ describe("one fix for each row", () => {
 
   test("leaving out wins over the texts", () => {
     expect(toList({ "2:5": { title: "x", skip: true } })).toEqual([{ block: 2, row: 5, skip: true }]);
+  });
+});
+
+describe("what the owner typed", () => {
+  const typed = { "0:3": { title: "The Night Ferry", author: "Bo Lind" } };
+  const edited = change(NO_WORK, author, null, typed, fieldsOf(typed, author.rows[0]));
+  const seen = (work: Work) => look([capitals], work).typed;
+
+  test("no suggestion for many rows replaces it, also after a check", () => {
+    for (const work of [edited, settle(edited)]) {
+      expect(isDone(capitals, work)).toBe(true);
+      expect(allFixes(suggest(work, [capitals], seen(work)))).toEqual(typed);
+    }
+  });
+
+  test("the other fields of the suggestion are still used", () => {
+    const both = one({ kind: "alike", rows: [row(3, { fix: { title: "Night Ferry", publisher: "North" } }), row(4)] });
+    expect(suggestionFor(both.rows[0], seen(edited))).toEqual({ publisher: "North" });
+    expect(isDone(both, edited)).toBe(false);
+    expect(allFixes(suggest(edited, [both], seen(edited)))["0:3"]).toEqual({ ...typed["0:3"], publisher: "North" });
+  });
+
+  test("the suggestion for this one row does, until it is taken back", () => {
+    const used = suggest(edited, [capitals], new Set());
+    expect(allFixes(used)["0:3"].title).toBe("Night Ferry");
+    expect(settle(used).typed).toEqual(["0:3 author"]);
+    expect(seen(undo(used, capitals, null))).toContain("0:3 title");
+  });
+
+  test("a row that is as in the file again has nothing typed", () => {
+    expect(seen(undoRow(settle(edited), "0:3")).size).toBe(0);
+  });
+
+  test("only what is different was typed", () => {
+    expect(fieldsOf({ "0:3": { title: "NIGHT FERRY", author: "Bo" } }, author.rows[0])).toEqual(["0:3 author"]);
   });
 });
 
@@ -123,7 +161,7 @@ describe("what is still open", () => {
     expect(isDone(author, callFine(NO_WORK, [author]))).toBe(true);
     expect(isDone(author, change(NO_WORK, author, null, { "0:3": { author: "Bo" } }))).toBe(true);
     // Another case of the same row.
-    expect(isDone(author, suggest(NO_WORK, [capitals]))).toBe(false);
+    expect(isDone(author, suggest(NO_WORK, [capitals], new Set()))).toBe(false);
   });
 
   test("the same book in two rows needs one answer, a series one for every row", () => {

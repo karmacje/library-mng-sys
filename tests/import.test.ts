@@ -5,8 +5,10 @@ import {
   blockLine,
   done,
   fingerprint,
+  genresToSend,
   type ImportBlock,
   importBooks,
+  needsGenre,
   readFile,
   removalWords,
   removed,
@@ -80,6 +82,13 @@ describe("words", () => {
 });
 
 describe("sending", () => {
+  test("a list in which nothing can be imported asks for no genre, but one is sent for it", () => {
+    const blocks = [block({ new: 1 }), block({ problems: 2, skipped: 1 }), block({ repeated: 1 }), block({ in_catalog: 1 })];
+    expect(blocks.map(needsGenre)).toEqual([true, false, true, true]);
+    expect(genresToSend(blocks, ["a", null, null, "b"], "any")).toEqual(["a", "any", null, "b"]);
+    expect(genresToSend(blocks, [null, "c", "a", "b"], "any")).toEqual([null, "c", "a", "b"]);
+  });
+
   test("the file goes as it is, and the address holds only IDs", async () => {
     const fetch = vi.fn(async (...args: Parameters<typeof globalThis.fetch>) => (void args, Response.json({ books: 1 })));
     vi.stubGlobal("fetch", fetch);

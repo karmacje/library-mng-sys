@@ -19,6 +19,8 @@ import {
   change,
   decision,
   type Fixes,
+  fieldsOf,
+  fileWords,
   hasSuggestion,
   type IssueRow,
   type Kind,
@@ -32,6 +34,7 @@ import {
   rowWords,
   type Seen,
   suggest,
+  suggestionFor,
   type Texts,
   type Typed,
   undo,
@@ -92,8 +95,14 @@ const WORDS: Record<Kind, GroupWords> = {
     isFine: "The copies are added up.",
     changed: "Only the first row is imported.",
   },
-  marks: { name: "Strange signs", why: "A sign such as * or \\ is probably a typing mistake." },
-  capitals: { name: "Capital letters", why: "All in capitals, or none at all. That is harder to read in the Catalog." },
+  marks: {
+    name: "Strange signs",
+    why: "A sign such as * is probably a typing mistake. A title without letters, such as 1984, can be right.",
+  },
+  capitals: {
+    name: "Capital letters",
+    why: "All in capitals, or none at all. First look for short forms such as NASA: the suggestion makes them Nasa.",
+  },
   many: { name: "Many copies", why: "20 copies or more in one row. Is the number right?" },
   author: { name: "No author", why: "You can import them like this, or type the author if you know it." },
 };
@@ -140,7 +149,7 @@ function Group({ kind, cases, ...shared }: Shared & { kind: Kind; cases: Case[] 
   const [press, setPress] = useState<{ before: Work; after: Work; words: string } | null>(null);
   const { name, why } = WORDS[kind];
   const left = cases.filter(({ id }) => !seen.done.has(id));
-  const suggested = left.filter(hasSuggestion);
+  const suggested = left.filter((one) => hasSuggestion(one, seen.typed));
   const justDone = press?.after === work ? press : null;
 
   function all(after: Work, words: string) {
@@ -150,7 +159,10 @@ function Group({ kind, cases, ...shared }: Shared & { kind: Kind; cases: Case[] 
 
   return (
     <details
-      onToggle={(event) => setOpen(event.currentTarget.open)}
+      // Typed text that was not used yet stays in the closed group, and the dialog asks about it.
+      onToggle={({ currentTarget }) =>
+        setOpen(currentTarget.open || !!currentTarget.querySelector("form[data-unfinished]"))
+      }
       className={`rounded-2xl border px-3 ${left.length ? "border-warn/30" : "border-line"}`}
     >
       <summary className="min-h-11 cursor-pointer py-3 wrap-anywhere">
@@ -166,7 +178,10 @@ function Group({ kind, cases, ...shared }: Shared & { kind: Kind; cases: Case[] 
           {justDone && <Done>{justDone.words}</Done>}
           <Actions locked={locked} onUndo={justDone ? () => onChange(justDone.before) : undefined} undoWords="Undo all">
             {suggested.length > 1 && (
-              <Press locked={locked} onPress={() => all(suggest(work, suggested), "All suggestions are used.")}>
+              <Press
+                locked={locked}
+                onPress={() => all(suggest(work, suggested, seen.typed), "All suggestions are used.")}
+              >
                 {`Use all ${suggested.length.toLocaleString("en")} suggestions`}
               </Press>
             )}
@@ -231,14 +246,20 @@ function CaseCard({ one, ...shared }: Shared & { one: Case }) {
       {words.fine ?? "It is fine"}
     </Press>
   );
-  const suggestion = hasSuggestion(one) && (
-    <Press locked={locked} variant="primary" onPress={() => onChange(suggest(work, [one]))}>
+  const single = rows.length === 1;
+  // For one row the card shows what is replaced, also when it was typed.
+  const kept = single ? new Set<string>() : seen.typed;
+  const suggestion = (single ? offerFor(rows[0], seen) : hasSuggestion(one, kept)) && (
+    <Press locked={locked} variant="primary" onPress={() => onChange(suggest(work, [one], kept))}>
       {words.suggest ?? "Use suggestion"}
     </Press>
   );
+  const typedToo =
+    kind === "alike" &&
+    rows.some((row) => fieldsOf({ [rowKey(row)]: row.fix ?? {} }).some((field) => seen.typed.has(field)));
   const isFine = said === "fine" && (words.isFine ?? "It is fine.");
 
-  if (rows.length === 1) {
+  if (single) {
     return (
       <RowCard one={one} row={rows[0]} which={null} {...shared} className={CARD} {...{ text, isFine }} fixed={stale}>
         {suggestion}
@@ -253,10 +274,16 @@ function CaseCard({ one, ...shared }: Shared & { one: Case }) {
         {kind === "series" && ` and ${count(rows.length - 1, "more row")}`}
       </p>
       {(stale || (kind !== "pasted" && text && !said)) && <p className="text-sm">{text}</p>}
-      {kind === "series" && !said && !stale && (
-        <SeriesForm rows={rows} locked={locked} onUse={set} />
+      {kind === "series" && !said && (
+        <SeriesForm
+          rows={rows}
+          locked={locked || stale}
+          onUse={(changes) => onChange(change(work, one, null, changes, fieldsOf(changes)))}
+        />
       )}
-      {said && <Done>{isFine || words.changed}</Done>}
+      {said && (
+        <Done>{isFine || (typedToo ? "Done. What you typed yourself stays as it is." : words.changed)}</Done>
+      )}
       <Actions locked={locked || stale} onUndo={said ? () => onChange(undo(work, one, null)) : undefined}>
         {suggestion}
         {fine}
@@ -301,6 +328,12 @@ type RowProps = Shared & {
   children?: ReactNode;
 };
 
+/** What a suggestion would change in the row as it is now. `keep`: typed fields stay. */
+function offerFor(row: IssueRow, { changes, typed }: Seen, keep = false): string {
+  const fix = keep ? suggestionFor(row, typed) : row.fix;
+  return fix ? becomes(withFix(row, changes[rowKey(row)]), fix) : "";
+}
+
 /** Where to find the row in Excel. */
 export function whereWords({ block, row }: IssueRow, blocks: ImportBlock[]) {
   const [tab, name] = [blocks[block].tab.trim(), blocks[block].heading.trim()];
@@ -315,7 +348,7 @@ function RowCard(props: RowProps) {
   const place = useId();
   const editId = useId();
   const key = rowKey(row);
-  const set = (changes: Fixes) => onChange(change(work, one, which, changes));
+  const set = (changes: Fixes, typed?: string[]) => onChange(change(work, one, which, changes, typed));
 
   const fix = seen.changes[key];
   const now = withFix(row, fix);
@@ -323,9 +356,11 @@ function RowCard(props: RowProps) {
   /** Left out by a button of the case around it, which then has the **Undo**. */
   const byCase = which !== null && !!fix?.skip && decision(one, work) === "changed";
   const settled = !!isFine || !!fix?.skip || own;
-  const changes = fix && was(row, fix);
+  const changes =
+    fix && (REFUSED.includes(one.kind) ? fileWords({ ...row, fix, text: one.text }, fix) : was(row, fix));
   const done = isFine || (fix?.skip ? one.kind !== "pasted" && "Left out." : changes && `Changed. ${changes}`);
-  const offer = !settled && !decision(one, work) && row.fix && becomes(row, row.fix);
+  const offer = !settled && !decision(one, work) && offerFor(row, seen, which !== null);
+  const old = before(row, one, which, work);
 
   const wasEditing = useRef(false);
   useEffect(() => {
@@ -373,16 +408,19 @@ function RowCard(props: RowProps) {
           </Actions>
         )}
       </div>
-      {editing && !fixed && (
+      {editing && !work.undone.includes(key) && (
         <EditForm
           kind={one.kind}
-          old={before(row, one, which, work)}
+          old={old}
           now={now}
           locked={locked}
           onCancel={() => setEditing(false)}
           onDone={(typed) => {
             setEditing(false);
-            if (Object.keys(typed).length) set({ [key]: typed });
+            const next = { [key]: typed };
+            // A row that could not be read sends all its texts, also those that are as before.
+            const before = fieldsOf(next).filter((field) => seen.typed.has(field));
+            if (Object.keys(typed).length) set(next, [...before, ...fieldsOf(next, old)]);
           }}
         />
       )}
@@ -492,7 +530,8 @@ function EditForm({ kind, old, now, locked, onDone, onCancel }: EditProps) {
       noValidate
       data-unfinished={typing ? "Press Done or Cancel first." : undefined}
       onSubmit={submit}
-      onKeyDown={onEscape(onCancel)}
+      // With typed text Escape is for the dialog, which asks first.
+      onKeyDown={typing ? undefined : onEscape(onCancel)}
       className="grid gap-3"
     >
       <div className="grid gap-3 sm:grid-cols-2">

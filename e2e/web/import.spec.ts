@@ -292,7 +292,6 @@ testBoth("check", async ({ page, request }) => {
   await expect(unknown.getByRole("button", { name: "Edit" })).toBeFocused();
   // Escape closes the fields, not the dialog.
   await press(unknown, "Edit");
-  await unknown.getByLabel("Title").fill("Something else");
   await unknown.getByLabel("Title").press("Escape");
   await expect(row(unknown, "Night Ferry")).toContainText("Fay Green");
   // What is typed but not used yet is not lost without a word.
@@ -450,6 +449,69 @@ testBoth("undo", async ({ page, request }) => {
   await press(row(changes, "Paper Lantern"), "Undo");
   await expect(row(changes, "PAPER LANTERN")).toContainText("As in the file again.");
   await expect(checkAgain).toBeVisible();
+});
+
+testBoth("unfinished", async ({ page, request }) => {
+  const file = workbook({
+    SHELF: { Manga: [["NIGHT FERRY"], ["SALT ROAD"], ["PAPER LANTERN", "Ann Reed"]], Unknown: [[null, "Nobody"]] },
+  });
+  await signIn(page);
+  await page.goto("/catalog");
+  await choose(page, file);
+  // Nothing in it can be imported.
+  await expect(list(page, "Unknown")).toContainText("1 cannot be imported");
+  await expect(list(page, "Unknown").getByLabel("Genre")).toHaveCount(0);
+
+  const message = alerts(page).filter({ hasText: "Press Done or Cancel first." });
+  const unknown = await flagged(page, "No author");
+  const ferry = unknown.getByRole("group").first();
+  const title = ferry.getByLabel("Title");
+  await press(ferry, "Edit");
+  await title.fill("The NIGHT Ferry");
+  // In a closed group too.
+  await unknown.locator("summary").click();
+  await expect(title).toBeHidden();
+  await importButton(page).click();
+  await expect(message).toBeVisible();
+  await expect(title).toBeFocused();
+  await expect(title).toHaveValue("The NIGHT Ferry");
+  expect(await stored(request)).toEqual([]);
+
+  // Closing asks once.
+  await title.fill("The NIGHT Ferries");
+  await expect(message).toHaveCount(0);
+  await press(dialog(page), "Close");
+  await expect(message).toBeVisible();
+  await expect(title).toBeFocused();
+  await press(dialog(page), "Close");
+  await expect(dialog(page)).toBeHidden();
+  await choose(page, file);
+  await flagged(page, "No author");
+  await press(ferry, "Edit");
+  await title.fill("The NIGHT Ferry");
+  await page.keyboard.press("Escape");
+  await expect(message).toBeVisible();
+  await expect(title).toHaveValue("The NIGHT Ferry");
+  await page.keyboard.press("Escape");
+  await expect(dialog(page)).toBeHidden();
+
+  // What was typed stays when all suggestions are used.
+  await choose(page, file);
+  await flagged(page, "No author");
+  await press(ferry, "Edit");
+  await title.fill("The NIGHT Ferry");
+  await press(ferry, "Done");
+  const capitals = await flagged(page, "Capital letters");
+  await expect(capitals.locator("summary")).toHaveText("Capital letters 2 to check");
+  await press(capitals, "Use all 2 suggestions");
+  await press(dialog(page), "Check again");
+  await importButton(page).click();
+  await expect(page.getByText("3 books imported, with 3 copies.")).toBeVisible();
+  expect((await stored(request)).map((book: { title: string }) => book.title).sort()).toEqual([
+    "Paper Lantern",
+    "Salt Road",
+    "The NIGHT Ferry",
+  ]);
 });
 
 test("many rows", async ({ page }) => {

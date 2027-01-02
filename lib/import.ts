@@ -93,6 +93,13 @@ const count = (number: number, one: string, many: string) =>
 const books = (number: number, kind = "") => count(number, `${kind}book`, `${kind}books`);
 const copies = (number: number) => count(number, "copy", "copies");
 
+/** A list with refused and left-out rows only needs no genre. */
+export const needsGenre = (block: ImportBlock) => block.new + block.in_catalog + block.repeated > 0;
+
+/** One genre for each list, as the API wants it. Null: the owner has to choose it. `any` is for lists without books. */
+export const genresToSend = (blocks: ImportBlock[], chosen: (string | null)[], any: string | null) =>
+  blocks.map((block, i) => chosen[i] ?? (needsGenre(block) ? null : any));
+
 /** The whole preview in sentences. The first one is the most important. */
 export function summary({ blocks, copies: all }: Pick<ImportPreview, "blocks" | "copies">): string[] {
   const sum = (key: "new" | "in_catalog" | "repeated" | "problems" | "skipped") =>
