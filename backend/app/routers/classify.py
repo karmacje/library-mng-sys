@@ -26,9 +26,9 @@ router = APIRouter(prefix="/api")
 
 LOW_CONFIDENCE = 0.75
 DEMO_ITEMS = 5
-# The whitespace of the SQL function book_match. Keep the two in step.
+# The whitespace of the SQL function book_match, and the colon. Keep the two in step.
 _SPACES = re.compile(
-    "[\u0009-\u000d\u0020\u0085\u00a0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000]+"
+    "[\u0009-\u000d\u0020:\u0085\u00a0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000]+"
 )
 
 
@@ -59,7 +59,9 @@ class ModelRow(BaseModel):
 
 def book_match(text: str) -> str:
     """The Python copy of the SQL rule, only for duplicates inside one batch."""
-    return _SPACES.sub(" ", text).strip(" ").lower()
+    text = _SPACES.sub(" ", text).strip(" ")
+    # One character at a time, as PostgreSQL does it: a whole word gives another end to ΟΔΥΣΣΕΥΣ.
+    return "".join("i" if c == "İ" else c.lower() for c in text)
 
 
 @router.post("/classify")

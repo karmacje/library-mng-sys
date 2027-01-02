@@ -2,27 +2,14 @@ import { expect, test } from "vitest";
 
 import { bookKey, bookMatch } from "@/lib/match";
 
-/** What the SQL function `book_match` of the migration answered for each text, on PostgreSQL 16. */
+import TEXTS from "./book-match.json";
+
+/** What the SQL function `book_match` gives. `test_titles.py` checks `book-match.json` against the database. */
 const SPACES = [
   0x09, 0x0a, 0x0b, 0x0c, 0x0d, 0x20, 0x85, 0xa0, 0x1680, 0x2000, 0x2001, 0x2002, 0x2003, 0x2004, 0x2005, 0x2006,
   0x2007, 0x2008, 0x2009, 0x200a, 0x2028, 0x2029, 0x202f, 0x205f, 0x3000,
 ];
 const NOT_SPACES = [0x1c, 0x1f, 0x180e, 0x200b, 0x2060, 0xfeff];
-const TEXTS = [
-  ["É, Éa!", "é, éa!"],
-  ["ÑÜß Çà", "ñüß çà"],
-  ["ДЮНА", "дюна"],
-  ["a\t \u00a0b", "a b"],
-  ["  ", ""],
-  ["", ""],
-  ["It’s: 50% (Vol. 1)", "it’s: 50% (vol. 1)"],
-  ["漫画", "漫画"],
-  ["ΟΔΥΣΣΕΥΣ", "οδυσσευσ"],
-  ["İstanbul", "istanbul"],
-  ["Cafe\u0301", "cafe\u0301"],
-  ["Dune!", "dune!"],
-  ["STRASSE ẞ", "strasse ß"],
-];
 
 test("same as the database", () => {
   const around = (space: string) => `${space}A${space}${space}b${space}`;
@@ -32,6 +19,15 @@ test("same as the database", () => {
     expect(bookMatch(around(kept)), code.toString(16)).toBe(around(kept).toLowerCase());
   }
   for (const [text, match] of TEXTS) expect(bookMatch(text), text).toBe(match);
+  // Not in the file, because PostgreSQL on Windows keeps these two capitals. On Linux, as on Supabase, it does not.
+  expect(bookMatch("İSTANBUL ẞ")).toBe("istanbul ß");
+});
+
+test("colon", () => {
+  const book = { title: "a b", author: "", publisher: "" };
+  for (const title of ["a: b", "A :  B", "a:b"]) expect(bookKey({ ...book, title }), title).toBe(bookKey(book));
+  expect(bookKey({ ...book, title: "a-b" })).not.toBe(bookKey(book));
+  expect(bookKey({ ...book, title: " : " })).toBeNull();
 });
 
 test("a book is its title, author and publisher", () => {
