@@ -205,6 +205,24 @@ def test_fixed_import(owner, admin):
     ]
 
 
+def test_changed(owner):
+    """Each row with a fix, as the file has it, so that the owner can take the fix back."""
+    file = workbook({"A": {"Manga": [("OAKS", "Ben"), ("Elm", None, None, "V. 1"), ("Fir", "Cy")]}})
+    assert preview(owner, file)["changed"] == []
+    skip = {"block": 0, "row": 5, "skip": True}
+    titled = {"block": 0, "row": 3, "title": "Oaks"}
+    reply = preview(owner, file, skip, titled, {"block": 0, "row": 4, "copies": 1, "author": ""})
+    blank = {"publisher": "", "block": 0}
+    assert reply["changed"] == [
+        blank | {"row": 3, "title": "OAKS", "author": "Ben", "copies": 1, "fix": {"title": "Oaks"}},
+        blank
+        | {"row": 4, "title": "Elm", "author": "", "copies": None}
+        | {"fix": {"copies": 1, "author": ""}}
+        | {"text": "Copies is \u201cV. 1\u201d, and not a whole number from 1 to 1,000,000."},
+        blank | {"row": 5, "title": "Fir", "author": "Cy", "copies": 1, "fix": {"skip": True}},
+    ]
+
+
 def test_bad_fixes(owner, admin):
     file = workbook({"A": {"Manga": [("Oak", "Ann"), (None, None), ("Elm", "Ben")]}})
     good = {"block": 0, "row": 3}

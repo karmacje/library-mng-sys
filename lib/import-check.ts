@@ -31,6 +31,8 @@ export type Texts = { title: string; author: string; publisher: string; copies: 
 export type RowFix = { title?: string; author?: string; publisher?: string; copies?: number; skip?: boolean };
 /** `block` is the place in `blocks`, `row` the row in Excel. `fix` is a suggestion. */
 export type IssueRow = Texts & { block: number; row: number; fix?: RowFix };
+/** As the file has it. `fix` is what the owner did, `text` why the row could not be imported as it was. */
+export type ChangedRow = IssueRow & { fix: RowFix; text?: string };
 export type Issue = { kind: Kind; rows: IssueRow[]; text?: string };
 
 /** One fix for each row, under its `rowKey`. */
@@ -42,12 +44,14 @@ type Step = { id: string; row: string | null; changes: Fixes };
 export type Work = {
   /** What the last check was made with, and the only thing that is imported. */
   fixes: Fixes;
+  /** The rows that lose their fix with the next check. */
+  undone: string[];
   /** What was done since. */
   steps: Step[];
   /** The IDs of the cases that are fine. */
   fine: string[];
 };
-export const NO_WORK: Work = { fixes: {}, steps: [], fine: [] };
+export const NO_WORK: Work = { fixes: {}, undone: [], steps: [], fine: [] };
 
 export const rowKey = ({ block, row }: { block: number; row: number }) => `${block}:${row}`;
 
@@ -84,7 +88,14 @@ function merge(fixes: Fixes, steps: Step[]): Fixes {
 }
 
 /** Everything that was decided, for the next check. */
-export const allFixes = ({ fixes, steps }: Work) => merge(fixes, steps);
+export function allFixes({ fixes, undone, steps }: Work): Fixes {
+  const left = { ...fixes };
+  for (const key of undone) delete left[key];
+  return merge(left, steps);
+}
+
+/** If a check is needed before the import. */
+export const isOpen = ({ undone, steps }: Work) => undone.length > 0 || steps.length > 0;
 
 /** As the API wants them. */
 export const toList = (fixes: Fixes) =>
@@ -102,9 +113,13 @@ export type Seen = {
   changes: Fixes;
   /** The cases that need no second look. */
   done: Set<string>;
+  /** Those with a row that loses its fix: their texts are only right again after the next check. */
+  stale: Set<string>;
 };
 
-export function look(cases: Case[], { steps, fine }: Work): Seen {
+export function look(cases: Case[], { undone, steps, fine }: Work): Seen {
+  const back = new Set(undone);
+  const stale = new Set(cases.filter(({ rows }) => rows.some((row) => back.has(rowKey(row)))).map(({ id }) => id));
   const changes = merge({}, steps);
   const whole = new Set(fine);
   const touched = new Set<string>();
@@ -113,11 +128,11 @@ export function look(cases: Case[], { steps, fine }: Work): Seen {
     else touched.add(`${id} ${row}`);
   }
   const done = cases.filter(({ id, kind, rows }) => {
-    if (whole.has(id)) return true;
+    if (whole.has(id) || stale.has(id)) return true;
     const left = rows.filter((row) => !changes[rowKey(row)]?.skip && !touched.has(`${id} ${rowKey(row)}`));
     return left.length <= (TOGETHER.includes(kind) ? 1 : 0);
   });
-  return { changes, done: new Set(done.map(({ id }) => id)) };
+  return { changes, done: new Set(done.map(({ id }) => id)), stale };
 }
 
 /** What was done to the case as a whole. */
@@ -151,11 +166,11 @@ export const callFine = (work: Work, cases: Case[]): Work => ({
 });
 
 /** Takes back what was said about the whole case, or about one row of it. */
-export function undo({ fixes, steps, fine }: Work, { id, rows }: Case, row: string | null): Work {
+export function undo({ steps, fine, ...work }: Work, { id, rows }: Case, row: string | null): Work {
   // A row can also be left out by another case. Then its button here brings it back.
   const back = row ?? (rows.length === 1 ? rowKey(rows[0]) : null);
   return {
-    fixes,
+    ...work,
     steps: steps
       .filter((step) => step.id !== id || step.row !== row)
       .map((step) => {
@@ -168,6 +183,21 @@ export function undo({ fixes, steps, fine }: Work, { id, rows }: Case, row: stri
     fine: row === null ? fine.filter((one) => one !== id) : fine,
   };
 }
+
+/** The row is again as in the file, also without what was done to it since the last check. */
+export const undoRow = (work: Work, key: string): Work => ({
+  ...work,
+  undone: [...work.undone, key],
+  steps: work.steps
+    .map((step) => ({ ...step, changes: Object.fromEntries(Object.entries(step.changes).filter(([k]) => k !== key)) }))
+    .filter(({ changes }) => Object.keys(changes).length > 0),
+});
+
+/** Takes that back. */
+export const keepRow = (work: Work, key: string): Work => ({
+  ...work,
+  undone: work.undone.filter((one) => one !== key),
+});
 
 // ---- Editing ----
 
@@ -235,6 +265,14 @@ export const becomes = (row: Texts, fix: RowFix) =>
 /** What was there before: "Title was “PAPER LANTERN”." */
 export const was = (row: Texts, fix: RowFix) =>
   differences(row, fix, ([name, old]) => `${name} ${name === "Copies" ? "were" : "was"} ${old}.`);
+
+/** What was in the file before the owner changed the row. */
+export function fileWords(row: ChangedRow, fix: RowFix): string {
+  if (!row.text) return was(row, fix);
+  // What could not be read looks empty here. The text says more about it.
+  const read = Object.fromEntries(FIELDS.filter((field) => row[field]).map((field) => [field, fix[field]]));
+  return [`In the file: ${row.text}`, was(row, read)].filter(Boolean).join(" ");
+}
 
 function differences(row: Texts, fix: RowFix, words: (one: [string, string, string]) => string): string {
   const now = withFix(row, fix);

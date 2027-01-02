@@ -2,8 +2,10 @@
 
 import { memo, useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 
+import { focusIfLost } from "@/components/genres/focus";
 import { singleTap } from "@/components/genres/single-tap";
 import { CheckFirst } from "@/components/import/check-first";
+import { YourChanges } from "@/components/import/your-changes";
 import { Button } from "@/components/ui/button";
 import { Field } from "@/components/ui/field";
 import { ErrorNotice } from "@/components/ui/notice";
@@ -23,7 +25,7 @@ import {
   summary,
   withFixes,
 } from "@/lib/import";
-import { allFixes, type Case, look, NO_WORK, restWords, toCases, type Work } from "@/lib/import-check";
+import { allFixes, isOpen, look, NO_WORK, restWords, toCases, type Work } from "@/lib/import-check";
 import { useMessages } from "@/lib/messages";
 import { isUnclear } from "@/lib/save";
 import { useOwnerKey } from "@/lib/session";
@@ -51,8 +53,8 @@ export function ImportFile({ file, id, onChoose, onClose }: Props) {
   const list = useRef<HTMLDivElement>(null);
   const source = useRef<{ data: Blob; hash: string | null }>(null);
   const [preview, setPreview] = useState<ImportPreview | null>(null);
-  /** What looks wrong, as the last check found it. */
-  const [cases, setCases] = useState<Case[]>([]);
+  /** What was fine at the last check, and is not shown. */
+  const [hidden, setHidden] = useState<string[]>([]);
   const [work, setWork] = useState(NO_WORK);
   /** The genres that the owner has chosen, by block. They survive a check. */
   const [homes, setHomes] = useState<Record<number, string>>({});
@@ -73,8 +75,8 @@ export function ImportFile({ file, id, onChoose, onClose }: Props) {
     signal.throwIfAborted();
     setNotRead(null);
     setPreview(answer);
-    setCases(toCases(answer.issues, fine));
-    setWork({ fixes, steps: [], fine });
+    setHidden(fine);
+    setWork({ ...NO_WORK, fixes, fine });
   }, []);
 
   const read = useCallback(
@@ -110,6 +112,11 @@ export function ImportFile({ file, id, onChoose, onClose }: Props) {
     if (preview && hash) keepImport(ownerKey, { file: hash, fixes: allFixes(work), fine: work.fine, homes });
   }, [ownerKey, preview, work, homes]);
 
+  // **Show them again** is gone then.
+  useEffect(() => {
+    if (!hidden.length) focusIfLost("check-first");
+  }, [hidden]);
+
   /** Text that was typed but not used yet would be lost without a word. */
   const [unfinished, setUnfinished] = useState("");
   function isUnfinished() {
@@ -125,11 +132,22 @@ export function ImportFile({ file, id, onChoose, onClose }: Props) {
     const home = homes[i] ?? subgenre_id;
     return home && places.has(home) ? home : null;
   });
-  const choose = useCallback((i: number, home: string) => setHomes((now) => ({ ...now, [i]: home })), []);
+  // **Try again** repeats what was sent before, so it goes away when something is changed.
+  const choose = useCallback((i: number, home: string) => {
+    setFailed(null);
+    setHomes((now) => ({ ...now, [i]: home }));
+  }, []);
+  function edit(next: Work) {
+    setFailed(null);
+    setWork(next);
+  }
   const sum = (key: "new" | "problems") => preview?.blocks.reduce((all, block) => all + block[key], 0) ?? 0;
   const fresh = sum("new");
+  /** What looks wrong, as the last check found it. */
+  const cases = useMemo(() => toCases(preview?.issues ?? [], hidden), [preview, hidden]);
+  const fine = (preview?.issues.length ?? 0) - cases.length;
   const seen = useMemo(() => look(cases, work), [cases, work]);
-  const changed = Object.keys(seen.changes).length;
+  const changed = Object.keys(seen.changes).length + work.undone.length;
   const decided = Object.keys(work.fixes).length;
   const locked = !!running || unclear;
 
@@ -235,7 +253,32 @@ export function ImportFile({ file, id, onChoose, onClose }: Props) {
         </p>
       ))}
       {preview && cases.length > 0 && (
-        <CheckFirst cases={cases} seen={seen} blocks={preview.blocks} work={work} locked={locked} onChange={setWork} />
+        <CheckFirst cases={cases} seen={seen} blocks={preview.blocks} work={work} locked={locked} onChange={edit} />
+      )}
+      {!!preview?.changed.length && (
+        <YourChanges
+          rows={preview.changed}
+          {...{ seen, work, locked }}
+          blocks={preview.blocks}
+          onChange={edit}
+        />
+      )}
+      {fine > 0 && (
+        <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 text-sm">
+          <p>{`You called ${count(fine, "case")} fine.`}</p>
+          <Button
+            variant="secondary"
+            disabled={locked}
+            onClick={(event) =>
+              singleTap(event, () => {
+                edit({ ...work, fine: work.fine.filter((id) => !hidden.includes(id)) });
+                setHidden([]);
+              })
+            }
+          >
+            Show them again
+          </Button>
+        </div>
       )}
       {!!preview?.no_publisher && (
         <p className="text-sm text-muted">
@@ -262,7 +305,7 @@ export function ImportFile({ file, id, onChoose, onClose }: Props) {
               changed.
             </p>
           )}
-          {changed > 0 ? (
+          {isOpen(work) ? (
             <>
               <p className="text-sm">{`You have changed ${count(changed, "row")}. Check again to see the result.`}</p>
               <Button

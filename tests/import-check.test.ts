@@ -10,8 +10,11 @@ import {
   type Case,
   change,
   decision,
+  fileWords,
+  isOpen,
   type Issue,
   type IssueRow,
+  keepRow,
   leaveOut,
   look,
   NO_WORK,
@@ -22,6 +25,7 @@ import {
   toCases,
   toList,
   undo,
+  undoRow,
   was,
   type Work,
 } from "@/lib/import-check";
@@ -76,6 +80,40 @@ describe("one fix for each row", () => {
 
   test("leaving out wins over the texts", () => {
     expect(toList({ "2:5": { title: "x", skip: true } })).toEqual([{ block: 2, row: 5, skip: true }]);
+  });
+});
+
+describe("taking back a change that was checked already", () => {
+  const checked: Work = { ...NO_WORK, fixes: { "0:3": { author: "Bo" }, "0:8": { author: "Bo" } } };
+
+  test("only that row loses its fix, and a check is needed before the import", () => {
+    expect(isOpen(checked)).toBe(false);
+    const back = undoRow(checked, "0:3");
+    expect(isOpen(back)).toBe(true);
+    expect(allFixes(back)).toEqual({ "0:8": { author: "Bo" } });
+    // What is imported is still what was checked, until the next check.
+    expect(back.fixes).toBe(checked.fixes);
+    expect(keepRow(back, "0:3")).toEqual(checked);
+  });
+
+  test("it also takes what was done to the row since, and nothing else", () => {
+    const work = undoRow(change(checked, pair, null, leaveOut(pair.rows)), "0:3");
+    expect(allFixes(work)).toEqual({ "0:8": { author: "Bo", skip: true } });
+    expect(undoRow(change(checked, author, null, leaveOut(author.rows)), "0:3").steps).toEqual([]);
+  });
+
+  test("its cases wait for the next check, because they show the old texts", () => {
+    const { done, stale } = look([pair, author, capitals], undoRow(checked, "0:8"));
+    expect([...stale]).toEqual([pair.id]);
+    expect([...done]).toEqual([pair.id]);
+  });
+
+  test("the words for what was in the file", () => {
+    expect(fileWords({ ...row(3), fix: {} }, { author: "Bo" })).toBe("Author was “Ann Reed”.");
+    const unread = { ...row(3, { author: "", copies: null }), fix: {}, text: "Copies is “V. 2”." };
+    expect(fileWords(unread, { title: "Lamp V. 2", author: "Bo", copies: 1 })).toBe(
+      "In the file: Copies is “V. 2”. Title was “Paper Lantern”.",
+    );
   });
 });
 

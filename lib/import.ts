@@ -1,6 +1,6 @@
 import { api } from "@/lib/api";
 import { ApiError } from "@/lib/errors";
-import { type Fixes, type Issue, toList } from "@/lib/import-check";
+import { type ChangedRow, type Fixes, type Issue, toList } from "@/lib/import-check";
 
 /** One list of the file. A tab can hold several. `rows` is the sum of the other five numbers. */
 export type ImportBlock = {
@@ -24,6 +24,8 @@ export type ImportPreview = {
   copies: number;
   tabs: { tab: string; reason: string }[];
   issues: Issue[];
+  /** One for each fix that was sent. */
+  changed: ChangedRow[];
   no_publisher: number;
 };
 export type ImportResult = { books: number; copies: number; in_catalog: number };
@@ -35,6 +37,8 @@ export type EarlierImport = {
   copies: number;
   edited: number;
   scanned: number;
+  /** Another file was imported after it. */
+  later: boolean;
 };
 /** `kept`: Books that stay because they were scanned. */
 export type Removal = { books: number; copies: number; kept: number };
@@ -142,8 +146,8 @@ export const removalWords = (item: EarlierImport) => {
       : `${books(going(item))} with ${copies(all)} will be removed from your Catalog.`,
     "Books that were in the Catalog before stay as they are.",
     scanned &&
-      `${books(scanned)} scanned since then ${scanned === 1 ? "stays, with its" : "stay, with their"} photos. ` +
-        "Only the copies from the file are taken away.",
+      `${books(scanned)} scanned since then ` +
+        `${scanned === 1 ? "stays as it is, with its photos and all its" : "stay as they are, with their photos and all their"} copies.`,
     edited && `Changes you made to ${books(edited)} since the import are lost.`,
     "You can import the file again afterwards.",
   ].filter((line) => typeof line === "string");

@@ -323,6 +323,7 @@ def load(
             # For the checks: the row as the file has it, or None if it cannot be imported.
             row["was"] = None if old["problem"] else _key(old)
             row["author_fixed"] = "author" in fix
+            row["changed"] = fix and _changed(old, fix)
     if fix_of:
         block, number = next(iter(fix_of))
         raise _refuse(
@@ -330,6 +331,14 @@ def load(
             "Choose the file again."
         )
     return blocks, tabs
+
+
+def _changed(old: dict[str, Any], fix: dict[str, Any]) -> dict[str, Any]:
+    """A row as the file has it, with what the owner did to it."""
+    line = {name: fix[name] for name in ("block", "row")}
+    line |= {name: old[name] for name in (*TEXTS, "copies")}
+    line["fix"] = {name: value for name, value in fix.items() if name not in ("block", "row")}
+    return line | ({"text": old["problem"]["text"]} if old["problem"] else {})
 
 
 def _books(block: dict[str, Any]) -> list[dict[str, Any]]:
@@ -391,6 +400,7 @@ def preview(file: File, db: Database) -> dict[str, Any]:
         "copies": copies,
         "tabs": tabs,
         "issues": find_issues(blocks),
+        "changed": [row["changed"] for block in blocks for row in block["rows"] if row["changed"]],
         "no_publisher": sum(not book["publisher"] for book in books),
     }
 

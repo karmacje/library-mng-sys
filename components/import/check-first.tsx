@@ -41,6 +41,7 @@ import {
 } from "@/lib/import-check";
 
 const AT_A_TIME = 20;
+const STALE = "You took back a change here. Check again first.";
 
 type GroupWords = {
   name: string;
@@ -118,7 +119,7 @@ export function CheckFirst({ cases, ...shared }: Props) {
   }, [cases]);
   return (
     <section aria-labelledby="check-first" className="grid gap-2">
-      <h3 id="check-first" className="font-semibold">
+      <h3 id="check-first" tabIndex={-1} className="font-semibold">
         Check these first
       </h3>
       <p className="text-sm text-muted">
@@ -183,7 +184,7 @@ function Group({ kind, cases, ...shared }: Shared & { kind: Kind; cases: Case[] 
 }
 
 /** 20 items, and **Show more**. Each item has its own `key`. */
-function Some<T>({ items, children }: { items: T[]; children: (item: T) => ReactNode }) {
+export function Some<T>({ items, children }: { items: T[]; children: (item: T) => ReactNode }) {
   const list = useRef<HTMLDivElement>(null);
   const [shown, setShown] = useState(AT_A_TIME);
   const first = useRef(0);
@@ -213,11 +214,13 @@ function Some<T>({ items, children }: { items: T[]; children: (item: T) => React
   );
 }
 
-const CARD = "grid min-w-0 gap-2 rounded-xl border border-line p-3";
+export const CARD = "grid min-w-0 gap-2 rounded-xl border border-line p-3";
 
 function CaseCard({ one, ...shared }: Shared & { one: Case }) {
-  const { work, locked, onChange } = shared;
-  const { kind, rows, text } = one;
+  const { seen, work, locked, onChange } = shared;
+  const { kind, rows } = one;
+  const stale = seen.stale.has(one.id);
+  const text = stale ? STALE : one.text;
   const said = decision(one, work);
   const words = WORDS[kind];
   const head = useId();
@@ -237,7 +240,7 @@ function CaseCard({ one, ...shared }: Shared & { one: Case }) {
 
   if (rows.length === 1) {
     return (
-      <RowCard one={one} row={rows[0]} which={null} {...shared} className={CARD} text={text} isFine={isFine}>
+      <RowCard one={one} row={rows[0]} which={null} {...shared} className={CARD} {...{ text, isFine }} fixed={stale}>
         {suggestion}
         {fine}
       </RowCard>
@@ -246,15 +249,15 @@ function CaseCard({ one, ...shared }: Shared & { one: Case }) {
   return (
     <div role="group" aria-labelledby={head} tabIndex={-1} className={CARD}>
       <p id={head} className="font-medium wrap-anywhere">
-        {kind === "pasted" ? text : rows[0].title}
+        {kind === "pasted" ? one.text : rows[0].title}
         {kind === "series" && ` and ${count(rows.length - 1, "more row")}`}
       </p>
-      {kind !== "pasted" && text && !said && <p className="text-sm">{text}</p>}
-      {kind === "series" && !said && (
+      {(stale || (kind !== "pasted" && text && !said)) && <p className="text-sm">{text}</p>}
+      {kind === "series" && !said && !stale && (
         <SeriesForm rows={rows} locked={locked} onUse={set} />
       )}
       {said && <Done>{isFine || words.changed}</Done>}
-      <Actions locked={locked} onUndo={said ? () => onChange(undo(work, one, null)) : undefined}>
+      <Actions locked={locked || stale} onUndo={said ? () => onChange(undo(work, one, null)) : undefined}>
         {suggestion}
         {fine}
         {kind === "repeated" && (
@@ -272,7 +275,7 @@ function CaseCard({ one, ...shared }: Shared & { one: Case }) {
             which={rowKey(row)}
             {...shared}
             className="grid min-w-0 gap-2 border-t border-line pt-3"
-            fixed={kind === "pasted" || said === "fine"}
+            fixed={kind === "pasted" || said === "fine" || stale}
             heading={kind === "alike" || kind === "repeated" ? rows[0].title : undefined}
           />
         )}
@@ -298,6 +301,12 @@ type RowProps = Shared & {
   children?: ReactNode;
 };
 
+/** Where to find the row in Excel. */
+export function whereWords({ block, row }: IssueRow, blocks: ImportBlock[]) {
+  const [tab, name] = [blocks[block].tab.trim(), blocks[block].heading.trim()];
+  return `Row ${row} of ${name}${tab === name ? "" : `, tab ${tab}`}`;
+}
+
 function RowCard(props: RowProps) {
   const { one, row, which, className, text, isFine, heading, fixed, children } = props;
   const { seen, work, blocks, locked, onChange } = props;
@@ -317,8 +326,6 @@ function RowCard(props: RowProps) {
   const changes = fix && was(row, fix);
   const done = isFine || (fix?.skip ? one.kind !== "pasted" && "Left out." : changes && `Changed. ${changes}`);
   const offer = !settled && !decision(one, work) && row.fix && becomes(row, row.fix);
-  const list = blocks[row.block];
-  const [tab, name] = [list.tab.trim(), list.heading.trim()];
 
   const wasEditing = useRef(false);
   useEffect(() => {
@@ -341,7 +348,7 @@ function RowCard(props: RowProps) {
             </p>
             <p className="text-sm wrap-anywhere">{rowWords(now)}</p>
             <p id={place} className="text-sm wrap-anywhere text-muted">
-              {`Row ${row.row} of ${name}${tab === name ? "" : `, tab ${tab}`}`}
+              {whereWords(row, blocks)}
             </p>
           </div>
           {text && !settled && <p className="text-sm wrap-anywhere">{text}</p>}
@@ -366,7 +373,7 @@ function RowCard(props: RowProps) {
           </Actions>
         )}
       </div>
-      {editing && (
+      {editing && !fixed && (
         <EditForm
           kind={one.kind}
           old={before(row, one, which, work)}
@@ -384,7 +391,7 @@ function RowCard(props: RowProps) {
 }
 
 /** What was done, with an icon, because colour is never the only sign. */
-const Done = ({ children }: { children: ReactNode }) => (
+export const Done = ({ children }: { children: ReactNode }) => (
   <p className="flex items-start gap-2 text-sm font-medium text-green">
     <Icon name="check" className="mt-0.5 size-4" />
     <span className="min-w-0 wrap-anywhere">{children}</span>
@@ -394,7 +401,7 @@ const Done = ({ children }: { children: ReactNode }) => (
 type PressProps = { id?: string; locked: boolean; variant?: Variant; onPress: () => void; children: ReactNode };
 
 /** One press counts once: the list moves, and the second tap would land on another button. */
-const Press = ({ locked, variant = "secondary", onPress, ...props }: PressProps) => (
+export const Press = ({ locked, variant = "secondary", onPress, ...props }: PressProps) => (
   <Button {...props} variant={variant} disabled={locked} onClick={(event) => singleTap(event, onPress)} />
 );
 
@@ -408,7 +415,7 @@ type ActionsProps = {
   children: ReactNode;
 };
 
-function Actions({ locked, onUndo, undoWords = "Undo", beside, children }: ActionsProps) {
+export function Actions({ locked, onUndo, undoWords = "Undo", beside, children }: ActionsProps) {
   const box = useRef<HTMLDivElement>(null);
   const done = !!onUndo;
   const wasDone = useRef(done);
