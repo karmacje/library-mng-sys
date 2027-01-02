@@ -5,7 +5,7 @@ import { type FormEvent, type KeyboardEvent, useEffect, useRef, useState } from 
 import { Button } from "@/components/ui/button";
 import { Field } from "@/components/ui/field";
 import { ErrorNotice } from "@/components/ui/notice";
-import { type ApiError, toApiError } from "@/lib/errors";
+import { ApiError, toApiError } from "@/lib/errors";
 import { useMessages } from "@/lib/messages";
 import { useTaxonomyEditor } from "@/lib/taxonomy";
 
@@ -42,6 +42,11 @@ export function NameForm({ labels, start = "", action, onSave, onCancel }: Props
     return () => void (open.current = false);
   }, []);
 
+  // The notice pushes the buttons down, on a phone behind the menu.
+  useEffect(() => {
+    if (error) form.current!.scrollIntoView({ block: "nearest" });
+  }, [error]);
+
   function refuse(found: string[]) {
     setProblems(found);
     form.current!.querySelectorAll("input")[found.findIndex(Boolean)].focus();
@@ -59,9 +64,13 @@ export function NameForm({ labels, start = "", action, onSave, onCancel }: Props
       if (!(await onSave(wanted)) && error) throw error;
     } catch (reason) {
       const failure = toApiError(reason);
-      // The user left this screen meanwhile.
-      if (!open.current) return showError(failure);
-      if (failure.code !== "invalid_input") throw failure;
+      const refused = failure.code === "invalid_input";
+      // The user left this screen meanwhile, so the message has to say what it is about.
+      if (!open.current) {
+        const text = `“${wanted[0]}” was not saved. ${failure.message}`;
+        return showError(refused ? new ApiError("invalid_input", text) : failure);
+      }
+      if (!refused) throw failure;
       refuse([failure.message]);
     } finally {
       setSaving(false);
@@ -117,6 +126,7 @@ export function NameForm({ labels, start = "", action, onSave, onCancel }: Props
 /** Counted as the database does: an emoji is one character, not two. */
 function problem(name: string): string {
   const { length } = [...name];
-  if (length === 0) return "Type a name.";
+  // Something to see: not only spaces, or characters without a width.
+  if (!/[\p{L}\p{N}\p{P}\p{S}]/u.test(name)) return "Type a name.";
   return length > LONGEST ? `A name has at most ${LONGEST} characters. This one has ${length}.` : "";
 }

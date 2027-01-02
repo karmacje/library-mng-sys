@@ -132,7 +132,7 @@ export function DeleteDialog({ genre, subgenre, onClose, onDeleted, onChanged }:
         )}
         {error && <ErrorNotice error={error} onAction={remove} onClose={() => setError(null)} />}
         <div className="flex flex-wrap justify-end gap-2">
-          <Button variant="secondary" onClick={onClose}>
+          <Button variant="secondary" onClick={(event) => singleTap(event, onClose)}>
             Cancel
           </Button>
           <Button variant="danger" busy={changing} onClick={(event) => singleTap(event, submit)}>

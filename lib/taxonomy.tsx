@@ -99,15 +99,20 @@ export function TaxonomyProvider({ children }: { children: ReactNode }) {
         return list;
       } catch (reason) {
         const error = toApiError(reason);
-        if (error.status === null || error.status >= 500) lost.current = body;
-        if (error.code !== "invalid_input") throw error;
-        // Sent a second time, and the first time did work after all: the name is used by this very change.
-        if (again && !isThere(wanted, before)) {
-          lost.current = body; // Still not known, if the list does not come either.
+        // The second time it is still not known, until the list below has come.
+        if (again || error.status === null || error.status >= 500) lost.current = body;
+        // The first time did work after all.
+        if (again && error.code === "not_found" && wanted.action.startsWith("delete_") && "id" in wanted) {
           const list = await reload();
-          lost.current = "";
-          if (isThere(wanted, list)) return list;
+          if (!list.some((genre) => [genre, ...genre.subgenres].some(({ id }) => id === wanted.id))) return list;
         }
+        if (error.code !== "invalid_input") throw error;
+        // Used, but not on the screen: it was added in another tab, or by this very change.
+        if ("name" in wanted && !isUsed(wanted, before)) {
+          const list = await reload();
+          if (again && wanted.action.startsWith("add_") && isUsed(wanted, list)) return list;
+        }
+        lost.current = "";
         throw new ApiError("invalid_input", inWords(wanted, error), "fix_input", null, null, error.status);
       } finally {
         running.current = false;
@@ -130,12 +135,13 @@ export function TaxonomyProvider({ children }: { children: ReactNode }) {
   );
 }
 
-/** The genre or sub-genre that this change adds is in the list. */
-function isThere(change: TaxonomyChange, genres: Genre[]): boolean {
-  const same = ({ name }: { name: string }) => "name" in change && name.toLowerCase() === change.name.toLowerCase();
-  if (change.action === "add_genre") return genres.some(same);
-  if (change.action !== "add_subgenre") return false;
-  return genres.some((genre) => genre.id === change.genre_id && genre.subgenres.some(same));
+/** The name that this change gives is in the list, where it has to be the only one. */
+function isUsed(change: Extract<TaxonomyChange, { name: string }>, genres: Genre[]): boolean {
+  const same = ({ name }: { name: string }) => name.toLowerCase() === change.name.toLowerCase();
+  if (change.action === "add_genre" || change.action === "rename_genre") return genres.some(same);
+  const isHome = ({ id, subgenres }: Genre) =>
+    change.action === "add_subgenre" ? id === change.genre_id : subgenres.some((place) => place.id === change.id);
+  return genres.some((genre) => isHome(genre) && genre.subgenres.some(same));
 }
 
 /** The database gives no reason. A reason names a field, and comes from the check before it. */
