@@ -18,11 +18,13 @@ export function usePhotos(books: Book[] | undefined): PhotoLinks {
   const renewed = useRef(new Set<string>());
   const paths = books?.flatMap((book) => book.photos) ?? [];
 
-  async function sign(wanted: string[]) {
-    const found = await signPhotos(wanted).catch(() => null);
-    // Without an answer the links that are here stay: they may still work.
-    setLinks((now) => new Map([...now, ...wanted.map((path) => [path, (found ?? now).get(path) ?? null] as const)]));
-  }
+  // Without an answer the links that are here stay: they may still work.
+  const sign = (wanted: string[]) =>
+    signPhotos(wanted)
+      .catch(() => null)
+      .then((found) =>
+        setLinks((now) => new Map([...now, ...wanted.map((path) => [path, (found ?? now).get(path) ?? null] as const)])),
+      );
 
   const signNew = useEffectEvent(() => {
     const wanted = paths.filter((path) => !links.get(path));
