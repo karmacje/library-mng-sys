@@ -3,6 +3,7 @@
 import { useRouter } from "next/navigation";
 import { type ReactNode, useEffect } from "react";
 
+import { Welcome } from "@/components/auth/welcome";
 import { EmptyMenu, Menu } from "@/components/menu";
 import { Messages, MessagesProvider } from "@/lib/messages";
 import { useMode, useOwnerKey } from "@/lib/session";
@@ -14,9 +15,11 @@ export default function AppLayout({ children }: { children: ReactNode }) {
   const ownerKey = useOwnerKey();
   const router = useRouter();
   useEffect(() => {
-    if (mode === "none") router.replace("/");
+    // Without a connection the browser would show its own error page instead.
+    if (mode === "none" && navigator.onLine) router.replace("/");
   }, [mode, router]);
 
+  if (mode === "none") return <Welcome />;
   // Never the wrong mode: nothing is shown until it is known.
   if (!ownerKey) return <EmptyMenu />;
   // Another person: everything starts anew, also the genre list and the message on the screen.
