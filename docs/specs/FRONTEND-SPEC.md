@@ -501,19 +501,24 @@ interface CatalogSource {
 - Delete asks first and names the title and the number of copies.
 - After a change the list is loaded again. If the page is now empty, the server gives the last page.
 - **Export CSV** uses the current filters. It is fetched with the sign-in header and then saved as `catalog.csv`: a plain link would have no header.
+- Typing in the search box makes one place in the history until the box loses the focus, Enter is pressed or another filter changes.
+- With a genre in the URL, the books are asked for only once the genre list is there.
+- After a genre change, `not_found` says "This book or its new genre was deleted.", because the server does not say which.
+- A dialog closed while it sends does not stop the request. The result is told at the top of the page.
+- **Back** with the dialog open changes the list behind it and keeps the dialog, so that typed text is not lost.
 
 ### Checklist
 
-- [ ] Genre, sub-genre, search and sort combine, and are in the URL; Back and reload keep them (`e2e/web/catalog.spec.ts::filters in the URL`)
-- [ ] `100%_` and quotes are found literally (`e2e/web/catalog.spec.ts::literal search`)
-- [ ] A slow old answer does not replace a newer one (`e2e/web/catalog.spec.ts::newest answer wins`)
-- [ ] 60 books: pages, and the last page after a delete (`e2e/web/catalog.spec.ts::pages`)
-- [ ] Edit fields, genre and copies; only changes are sent **(phone)** (`e2e/web/catalog.spec.ts::edit`)
-- [ ] Editing into another Book gives the message and keeps the text (`e2e/web/catalog.spec.ts::edit into a duplicate`)
-- [ ] Delete asks, names title and copies, and Cancel keeps the Book (`e2e/web/catalog.spec.ts::delete`)
-- [ ] Export downloads the filtered rows as `catalog.csv` (`e2e/web/catalog.spec.ts::export`)
-- [ ] Empty and no-result states (`e2e/web/catalog.spec.ts::nothing to show`)
-- [ ] Keyboard only, and no axe errors (`e2e/web/catalog.spec.ts::accessible`)
+- [x] Genre, sub-genre, search and sort combine, and are in the URL; Back and reload keep them (`e2e/web/catalog.spec.ts::filters in the URL`)
+- [x] `100%_` and quotes are found literally (`e2e/web/catalog.spec.ts::literal search`)
+- [x] A slow old answer does not replace a newer one (`e2e/web/catalog.spec.ts::newest answer wins`)
+- [x] 60 books: pages, and the last page after a delete (`e2e/web/catalog.spec.ts::pages`)
+- [x] Edit fields, genre and copies; only changes are sent **(phone)** (`e2e/web/catalog.spec.ts::edit`)
+- [x] Editing into another Book gives the message and keeps the text (`e2e/web/catalog.spec.ts::edit into a duplicate`)
+- [x] Delete asks, names title and copies, and Cancel keeps the Book (`e2e/web/catalog.spec.ts::delete`)
+- [x] Export downloads the filtered rows as `catalog.csv` (`e2e/web/catalog.spec.ts::export`)
+- [x] Empty and no-result states (`e2e/web/catalog.spec.ts::nothing to show`)
+- [x] Keyboard only, and no axe errors (`e2e/web/catalog.spec.ts::accessible`)
 - [ ] **(live)** The download works on an iPhone
 
 ---
