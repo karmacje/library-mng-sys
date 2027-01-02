@@ -175,6 +175,12 @@ function Question({ item, onCancel, onRemoved }: QuestionProps) {
         {`Remove the import of ${when(item)}?`}
       </h3>
       <p>{first}</p>
+      {item.later && (
+        <Notice tone="warn">
+          You imported another file after this one. Books that are in both files are removed too. Import the other file
+          again afterwards to bring them back.
+        </Notice>
+      )}
       <ul className="grid list-disc gap-1 pl-5 text-sm">
         {rest.map((line) => (
           <li key={line}>{line}</li>

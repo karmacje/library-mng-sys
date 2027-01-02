@@ -345,6 +345,7 @@ testBoth("check", async ({ page, request }) => {
   await expect(dialog(page).locator("summary")).toHaveText([
     "Copies not clear 1 to check",
     "Repeated books 1 to check",
+    "Your changes 13 rows",
   ]);
   await expect(repeated).toContainText("Glass Harbour");
   await expect(repeated).not.toContainText("Salt Road");
@@ -371,6 +372,84 @@ testBoth("check", async ({ page, request }) => {
     { title: "Three Firs", copies: 1 },
     { title: "Two Elms", copies: 1 },
   ]);
+});
+
+testBoth("undo", async ({ page, request }) => {
+  const file = workbook(shelf());
+  const checkAgain = dialog(page).getByRole("button", { name: "Check again" });
+  await signIn(page);
+  await page.goto("/catalog");
+  await choose(page, file);
+  await list(page, "Unknown").getByLabel("Genre").selectOption(HISTORY);
+  await press(await flagged(page, "No title"), "Leave out");
+  await press(await flagged(page, "No author"), "It is fine");
+  await press(await flagged(page, "Capital letters"), "Use suggestion");
+  const series = await flagged(page, "Mixed-up series");
+  await press(series, "Cy Marsh (3 rows)");
+  await press(series, "Use for all 6 rows");
+  await press(dialog(page), "Check again");
+  await expect(importButton(page)).toBeVisible();
+
+  // One row of the series, after the check. Nothing can be imported until the next one.
+  let changes = await flagged(page, "Your changes");
+  await expect(changes.locator("summary")).toHaveText("Your changes 8 rows");
+  await expect(row(changes, "No title")).toContainText("Left out.");
+  const kite = row(changes, "Copper Kite 2");
+  await expect(kite).toContainText("Changed. Author was “Di Vale”.");
+  await press(kite, "Undo");
+  await expect(kite).toContainText("As in the file again.");
+  await expect(kite).toContainText("Di Vale");
+  await expect(kite.getByRole("button", { name: "Keep my change" })).toBeFocused();
+  await expect(checkAgain).toBeVisible();
+  await expect(importButton(page)).toHaveCount(0);
+  await press(kite, "Keep my change");
+  await expect(importButton(page)).toBeVisible();
+  await press(kite, "Undo");
+  await expectAccessible(page);
+  await expectNoSidewaysScroll(page);
+  expect(await dialog(page).evaluate((box) => box.scrollWidth - box.clientWidth)).toBe(0);
+
+  // The dialog is closed before the check. The same file has the rest back, and each row can still be undone.
+  await press(dialog(page), "Close");
+  await choose(page, file);
+  changes = await flagged(page, "Your changes");
+  await expect(changes.locator("summary")).toHaveText("Your changes 7 rows");
+  await expect(changes.getByRole("group", { name: "Copper Kite 2" })).toHaveCount(0);
+
+  // An import that is refused is not tried again with a change that was taken back since.
+  await failApi(page, "**/api/import?*", "rate_limited", { times: 1 });
+  await importButton(page).click();
+  await expect(alerts(page)).toContainText("This continues by itself.");
+  await press(row(changes, "No title"), "Undo");
+  await expect(alerts(page)).toHaveCount(0);
+  await expect(importButton(page)).toHaveCount(0);
+  await checkAgain.click();
+  await expect(importButton(page)).toBeVisible();
+  await expect(changes.locator("summary")).toHaveText("Your changes 6 rows");
+  await expect(dialog(page).locator("summary", { hasText: "No title" })).toBeVisible();
+
+  // What was fine is shown again without a check.
+  await expect(dialog(page).locator("summary", { hasText: "No author" })).toHaveCount(0);
+  await expect(dialog(page)).toContainText("You called 1 case fine.");
+  await press(dialog(page), "Show them again");
+  await expect(dialog(page).locator("summary", { hasText: "No author" })).toHaveText("No author 1 to check");
+  await expect(dialog(page).getByRole("heading", { name: "Check these first" })).toBeFocused();
+  await expect(dialog(page)).not.toContainText("You called");
+
+  await importButton(page).click();
+  await expect(page.getByText(/books imported, with/)).toBeVisible();
+  const saved = (await stored(request)).filter(({ title }: { title: string }) => /Kite|Lantern/.test(title));
+  expect(saved.map(({ title, author }: { title: string; author: string }) => [title, author])).toEqual([
+    ...[1, 2, 3, 4, 5, 6].map((n) => [`Copper Kite ${n}`, n === 2 ? "Di Vale" : "Cy Marsh"]),
+    ["Paper Lantern", "Ann Reed"],
+  ]);
+
+  // Also after the import.
+  await choose(page, file);
+  changes = await flagged(page, "Your changes");
+  await press(row(changes, "Paper Lantern"), "Undo");
+  await expect(row(changes, "PAPER LANTERN")).toContainText("As in the file again.");
+  await expect(checkAgain).toBeVisible();
 });
 
 test("many rows", async ({ page }) => {
@@ -402,6 +481,12 @@ test("many rows", async ({ page }) => {
   await expect(importButton(page)).toHaveText("Import 1,095 books");
   await expect(unknown.locator("summary")).toHaveText("No author 1,095 to check");
   await expect(capitals).toHaveCount(0);
+
+  const changes = await flagged(page, "Your changes");
+  await expect(changes.getByRole("group")).toHaveCount(20);
+  await changes.getByLabel("Search your changes").fill("lamp story z25x");
+  await expect(changes.getByRole("group")).toHaveCount(1);
+  await expect(changes.getByRole("group")).toContainText("Title was “LAMP STORY Z25X”.");
 });
 
 test("kept fixes", async ({ page }) => {
@@ -458,13 +543,15 @@ test("kept fixes", async ({ page }) => {
 
 testBoth("remove", async ({ page, request }) => {
   const IMPORTS = `${BACKEND}/api/import`;
-  const body = Buffer.concat([
-    Buffer.from('{"fixes":[]}\n'),
-    workbook({ SHELF: { Manga: [["Paper Lantern", null, null, 2], ["Night Ferry"], ["Salt Road", null, null, 3]] } }),
-  ]);
-  const query = `import_id=${crypto.randomUUID()}&subgenre_id=${MANGA}`;
-  const headers = { ...OWNER, "Content-Type": "application/octet-stream" };
-  expect((await request.post(`${IMPORTS}?${query}`, { headers, data: body })).ok()).toBe(true);
+  for (const rows of [
+    [["Paper Lantern", null, null, 2], ["Night Ferry"], ["Salt Road", null, null, 3]],
+    [["Salt Road"], ["Winter Orchard"]],
+  ]) {
+    const data = Buffer.concat([Buffer.from('{"fixes":[]}\n'), workbook({ SHELF: { Manga: rows } })]);
+    const query = `import_id=${crypto.randomUUID()}&subgenre_id=${MANGA}`;
+    const headers = { ...OWNER, "Content-Type": "application/octet-stream" };
+    expect((await request.post(`${IMPORTS}?${query}`, { headers, data })).ok()).toBe(true);
+  }
   const [ferry, lantern] = await stored(request);
   // One was edited since, and one was scanned.
   const edit = { headers: OWNER, data: { author: "Ann Reed" } };
@@ -476,22 +563,24 @@ testBoth("remove", async ({ page, request }) => {
 
   await signIn(page);
   await page.goto("/catalog");
-  await expect(page.getByText("You have 7 books", { exact: true })).toBeVisible();
+  await expect(page.getByText("You have 8 books", { exact: true })).toBeVisible();
   await open(page);
   const earlier = dialog(page).getByRole("region", { name: "Earlier imports" });
-  await expect(earlier.getByRole("listitem")).toContainText("3 books with 7 copies");
+  await expect(earlier.getByRole("listitem")).toContainText(["1 book with 1 copy", "3 books with 7 copies"]);
   await expectAccessible(page);
 
   // With the keyboard: there, back, and there again.
-  const remove = earlier.getByRole("button", { name: /^Remove the import of / });
+  const remove = earlier.getByRole("button", { name: /^Remove the import of / }).last();
   await remove.focus();
   await page.keyboard.press("Enter");
   const question = dialog(page).getByRole("heading", { name: /^Remove the import of .*\?$/ });
   await expect(question).toBeFocused();
   await expect(dialog(page)).toContainText("2 books will be removed from your Catalog.");
+  const warning = dialog(page).getByText("You imported another file after this one.");
+  await expect(warning).toBeVisible();
   await expect(dialog(page).getByRole("listitem")).toHaveText([
     "Books that were in the Catalog before stay as they are.",
-    "1 book scanned since then stays, with its photos. Only the copies from the file are taken away.",
+    "1 book scanned since then stays as it is, with its photos and all its copies.",
     "Changes you made to 1 book since the import are lost.",
     "You can import the file again afterwards.",
   ]);
@@ -517,13 +606,19 @@ testBoth("remove", async ({ page, request }) => {
   await expect(alerts(page)).toContainText("There is no connection.");
   await expect(dialog(page)).toContainText("Trying again is safe.");
   await press(dialog(page), "Try again");
-  await expect(dialog(page).getByRole("status")).toContainText(/^2 books removed, with \d copies\. 1 book scanned/);
+  await expect(dialog(page).getByRole("status")).toContainText(/^2 books removed, with 4 copies\. 1 book scanned/);
   await expect(dialog(page).getByRole("button", { name: "Choose Excel file" })).toBeFocused();
-  await expect(earlier).toHaveCount(0);
+  // The newest import has no warning. Without any, the list is gone.
+  await expect(earlier.getByRole("listitem")).toHaveCount(1);
+  await remove.click();
+  await expect(question).toBeFocused();
+  await expect(warning).toHaveCount(0);
+  await press(dialog(page), "Remove 1 book");
+  await expect(dialog(page).getByRole("status")).toContainText("1 book removed, with 1 copy.");
   await expect(dialog(page)).not.toContainText("Earlier imports");
   await press(dialog(page), "Close");
   await expect(books(page).getByRole("listitem").getByRole("button")).toHaveText(["Paper Lantern"]);
-  expect(await stored(request)).toMatchObject([{ title: "Paper Lantern", copies: 1 }]);
+  expect(await stored(request)).toMatchObject([{ title: "Paper Lantern", copies: 3 }]);
 });
 
 test("earlier imports that cannot be loaded do not stop an import", async ({ page }) => {

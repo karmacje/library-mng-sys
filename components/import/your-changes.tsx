@@ -76,6 +76,9 @@ function Changed({ row, seen, blocks, work, locked, onChange }: Omit<Props, "row
   const undone = work.undone.includes(key);
   const fix = undone ? {} : { ...row.fix, ...seen.changes[key] };
   const now = withFix(row, fix);
+  const old = fileWords(row, fix);
+  // Author and publisher of a whole series are also set where they were right already.
+  const said = undone ? "As in the file again." : fix.skip ? "Left out." : old ? `Changed. ${old}` : "Right in the file.";
   return (
     <div role="group" aria-labelledby={`changed-${key}`} tabIndex={-1} className={CARD}>
       <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
@@ -87,7 +90,7 @@ function Changed({ row, seen, blocks, work, locked, onChange }: Omit<Props, "row
             <p className="text-sm wrap-anywhere">{rowWords(now)}</p>
             <p className="text-sm wrap-anywhere text-muted">{whereWords(row, blocks)}</p>
           </div>
-          <Done>{undone ? "As in the file again." : fix.skip ? "Left out." : `Changed. ${fileWords(row, fix)}`}</Done>
+          <Done>{said}</Done>
         </div>
         <Actions
           locked={locked}

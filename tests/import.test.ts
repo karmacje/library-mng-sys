@@ -60,7 +60,7 @@ describe("words", () => {
   });
 
   test("a removal says what goes and what stays, and leaves out what is zero", () => {
-    const item = { id: "one", created_at: "", books: 8655, copies: 9900, edited: 0, scanned: 0 };
+    const item = { id: "one", created_at: "", books: 8655, copies: 9900, edited: 0, scanned: 0, later: false };
     expect(size(item)).toBe("8,655 books with 9,900 copies");
     expect(removalWords(item)).toEqual([
       "8,655 books with 9,900 copies will be removed from your Catalog.",
@@ -70,7 +70,7 @@ describe("words", () => {
     expect(removalWords({ ...item, edited: 2, scanned: 1 })).toEqual([
       "8,654 books will be removed from your Catalog.",
       "Books that were in the Catalog before stay as they are.",
-      "1 book scanned since then stays, with its photos. Only the copies from the file are taken away.",
+      "1 book scanned since then stays as it is, with its photos and all its copies.",
       "Changes you made to 2 books since the import are lost.",
       "You can import the file again afterwards.",
     ]);
