@@ -75,9 +75,13 @@ class _Echo:
 async def _csv(books: list[dict[str, Any]]) -> AsyncIterator[str]:
     writer = csv.writer(_Echo(), quoting=csv.QUOTE_ALL, lineterminator="\r\n")
     yield "\ufeff" + writer.writerow(CSV_HEADER)
+    lines = []
     for book in books:
         texts = [_safe(book[key]) for key in ("title", "author", "publisher", "genre", "subgenre")]
-        yield writer.writerow([*texts[:3], book["copies"], *texts[3:]])
+        lines.append(writer.writerow([*texts[:3], book["copies"], *texts[3:]]))
+    # Many at once: sending each line on its own takes most of the time.
+    for start in range(0, len(lines), 1000):
+        yield "".join(lines[start : start + 1000])
 
 
 @router.get("")
