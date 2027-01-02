@@ -67,10 +67,8 @@ function BatchScan() {
   const label = scanning ? (stopping ? "Stopping…" : "Stop") : left ? "Continue scan" : canScan ? "Scan" : "";
 
   let status = "";
-  if (scanning) {
-    status = doing(current);
-    if (wait !== null) status += `. ${explain(new ApiError("rate_limited"), { continues: true })}`;
-  } else if (left) status = interrupted ? `The scan was interrupted. ${left}` : left;
+  if (scanning) status = doing(current);
+  else if (left) status = interrupted ? `The scan was interrupted. ${left}` : left;
   else if (finished && current.phase === "review") status = "The scan is finished.";
 
   return (
@@ -86,14 +84,19 @@ function BatchScan() {
       />
       {/* Always there, because a status is only announced when it changes inside the page. */}
       <section
-        aria-label="Scan"
+        aria-label={label ? "Scan" : undefined}
         className={label ? "grid gap-3 rounded-2xl border border-line bg-paper p-4" : "sr-only"}
       >
-        <div className={`flex flex-wrap gap-x-2 font-medium ${status ? "" : "sr-only"}`}>
-          <p role="status">{status}</p>
-          {/* Not announced: a screen reader would read every second. */}
-          {scanning && wait !== null && <span aria-hidden>{wait} s</span>}
-        </div>
+        <p role="status" className={`font-medium ${status ? "" : "sr-only"}`}>
+          {status}
+          {scanning && wait !== null && (
+            <span className="block text-sm font-normal text-muted">
+              {explain(new ApiError("rate_limited"), { continues: true })}
+              {/* Not announced: a screen reader would read every second. */}
+              <span aria-hidden>{` ${wait} s`}</span>
+            </span>
+          )}
+        </p>
         {scanning && <Progress batch={current} />}
         {label && (
           <MainButton label={label} busy={scanning && stopping} onClick={scanning ? halt : () => void start()} />
