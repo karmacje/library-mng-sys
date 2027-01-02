@@ -109,7 +109,6 @@ async function books(request: APIRequestContext): Promise<{ title: string; subge
 
 // ---- The checklist ----
 
-// The order in the Catalog tabs is added when the Catalog screen exists.
 testBoth("changes", async ({ page, request }) => {
   await open(page);
   const sent = changes(page);
@@ -162,6 +161,12 @@ testBoth("changes", async ({ page, request }) => {
   await expect(genreNames(page)).toHaveText(order);
   await expect(subNames(page, "Bandes dessinées 📚")).toHaveText(["Fanzines", "Albums"]);
   expect((await list(request)).map((genre) => genre.name)).toEqual(order);
+
+  await menu(page, "Catalog");
+  const filters = (name: string) => page.getByRole("group", { name, exact: true }).getByRole("button");
+  await expect(filters("Genres")).toHaveText(["All genres", ...order]);
+  await button(page, "Bandes dessinées 📚").click();
+  await expect(filters("Sub-genres")).toHaveText(["All sub-genres", "Fanzines", "Albums"]);
 });
 
 test("used name", async ({ page }) => {

@@ -551,7 +551,7 @@ Stories: US-8. Depends on: FE-8.
 
 ### Checklist
 
-- [ ] Add, rename and reorder genres and sub-genres; the new order is in the Catalog tabs **(phone)** (`e2e/web/genres.spec.ts::changes`)
+- [x] Add, rename and reorder genres and sub-genres; the new order is in the Catalog tabs **(phone)** (`e2e/web/genres.spec.ts::changes`)
 - [x] A used name is refused beside its field, and the text stays (`e2e/web/genres.spec.ts::used name`)
 - [x] Deleting an empty one asks once; a used one asks where to move the books, and they are there afterwards (`e2e/web/genres.spec.ts::delete and move`)
 - [x] The place being deleted is not offered as a target (`e2e/web/genres.spec.ts::targets`)
