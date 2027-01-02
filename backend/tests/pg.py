@@ -53,7 +53,7 @@ def server_url() -> str:
 def _create(name: str, template: str) -> str:
     with psycopg.connect(server_url(), autocommit=True) as conn:
         conn.execute(
-            sql.SQL("create database {} template {}").format(
+            sql.SQL("create database {} template {} strategy file_copy").format(
                 sql.Identifier(name), sql.Identifier(template)
             )
         )
