@@ -123,13 +123,13 @@ Checklist:
 - [x] A save with `photo` gives the Book its path; a second copy adds a second one, oldest first; a repeated save adds none (`test_photos.py::test_photos_of_book`)
 - [x] The owner can read `receipts` and not write it (`test_db_schema.py::test_no_direct_writes`)
 - [x] A save without `photo` still works (`test_save.py`, unchanged tests)
-- [ ] Scan, save, open the Catalog: the photo is there **(phone)** (`photos.spec.ts::photo in the catalog`)
-- [ ] Three copies: one entry, badge 3, paging by button and by key, ends are disabled **(phone)** (`photos.spec.ts::several copies`)
-- [ ] A failed upload saves the Book and says so (`photos.spec.ts::failed upload`)
-- [ ] A Book without a photo, and one whose photo is gone from Storage, show the placeholder (`photos.spec.ts::no photo`)
-- [ ] Deleting a Book asks Storage to delete its photos (`photos.spec.ts::delete`)
-- [ ] The demo sends nothing to Storage (`photos.spec.ts::demo`)
-- [ ] A cover card is never narrower than its photo, at 390, 1024 and 1280 px **(phone)** (`photos.spec.ts::cover cards`)
+- [x] Scan, save, open the Catalog: the photo is there **(phone)** (`photos.spec.ts::photo in the catalog`)
+- [x] Three copies: one entry, badge 3, paging by button and by key, ends are disabled **(phone)** (`photos.spec.ts::several copies`)
+- [x] A failed upload saves the Book and says so (`photos.spec.ts::failed upload`)
+- [x] A Book without a photo, and one whose photo is gone from Storage, show the placeholder (`photos.spec.ts::no photo`)
+- [x] Deleting a Book asks Storage to delete its photos (`photos.spec.ts::delete`)
+- [x] The demo sends nothing to Storage (`photos.spec.ts::demo`)
+- [x] A cover card is never narrower than its photo, at 390, 1024 and 1280 px **(phone)** (`photos.spec.ts::cover cards`)
 - [ ] **(live)** A real photo is uploaded, shown and deleted again
 
 Known limits: the nine Books saved before this have no photo, because their photos were deleted from the browser after the save. The free plan holds 1 GB, which is at least 1,700 photos at the largest size and several times that at the usual one. A scan that is discarded after a failed save can leave unused photos behind.
