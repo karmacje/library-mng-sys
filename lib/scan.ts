@@ -146,7 +146,8 @@ export async function runScan({ dispatch, stored, getPhoto }: Draft, options: Se
     dispatch({ type: "scan/end", keepJob: false });
   } catch (error) {
     if (signal?.aborted) return;
-    const refused = error instanceof ApiError && !UNCLEAR.includes(error.code);
+    // Without a status nothing was answered, such as when there is no sign-in to send it with.
+    const refused = error instanceof ApiError && error.status !== null && !UNCLEAR.includes(error.code);
     dispatch({ type: "scan/end", keepJob: !refused });
     // **Stop** while it was waiting.
     if (stop?.aborted && error instanceof ApiError && error.code === "rate_limited") return;

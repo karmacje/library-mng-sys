@@ -283,16 +283,17 @@ describe("a whole scan", () => {
   });
 
   test.each([
-    ["offline", true],
-    ["timeout", true],
-    ["unreachable", true],
-    ["rate_limited", true],
-    ["quota_exhausted", false],
-    ["unauthenticated", false],
-    ["internal_error", false],
-  ])("%s: the same request again is %s", async (code, same) => {
+    ["offline", null, true],
+    ["timeout", 504, true],
+    ["unreachable", 502, true],
+    ["rate_limited", 429, true],
+    ["unauthenticated", null, true],
+    ["unauthenticated", 401, false],
+    ["quota_exhausted", 429, false],
+    ["internal_error", 500, false],
+  ])("%s with status %s: the same request again is %s", async (code, status, same) => {
     const it = draft(covers(8));
-    api.mockImplementationOnce(answer).mockRejectedValueOnce(new ApiError(code, "", undefined, 3600));
+    api.mockImplementationOnce(answer).mockRejectedValueOnce(new ApiError(code, "", undefined, 3600, null, status));
     await expect(runScan(it)).rejects.toMatchObject({ code });
     expect(it.batch().phase).toBe("review");
     expect(it.batch().rows.filter(isUnread)).toHaveLength(2);

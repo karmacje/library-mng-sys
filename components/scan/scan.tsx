@@ -32,9 +32,21 @@ function BatchScan() {
   const run = useRef<{ leave: AbortController; stop: AbortController } | null>(null);
 
   useEffect(() => {
-    dispatch({ type: "scan/end", keepJob: true });
+    const interrupt = () => void dispatch({ type: "scan/end", keepJob: true });
     // Another page or another person: the stored job is sent again when the user comes back and continues.
-    return () => run.current?.leave.abort();
+    const leave = () => run.current?.leave.abort();
+    interrupt();
+    // A page that closes cuts off its request. Without `beforeunload`, which comes before that, it would look
+    // like a lost connection. Not every phone sends it. `pageshow`: the browser brought the same page back.
+    window.addEventListener("beforeunload", leave);
+    window.addEventListener("pagehide", leave);
+    window.addEventListener("pageshow", interrupt);
+    return () => {
+      window.removeEventListener("beforeunload", leave);
+      window.removeEventListener("pagehide", leave);
+      window.removeEventListener("pageshow", interrupt);
+      leave();
+    };
   }, [dispatch]);
 
   async function start() {
@@ -44,9 +56,12 @@ function BatchScan() {
     setFinished(false);
     setStopping(false);
     setProblem(null);
+    dispatch({ type: "scan/end", keepJob: true }); // One that was cut off while the page stayed open.
     try {
       await runScan(draft, { signal: leave.signal, stop: stop.signal, onWait: setWait });
-      setFinished(!leave.signal.aborted);
+      // Cut off, but still here: the page was kept by the browser, or did not close after all.
+      if (leave.signal.aborted) setInterrupted(true);
+      else setFinished(true);
     } catch (reason) {
       const error = toApiError(reason);
       setProblem(error);
@@ -107,20 +122,25 @@ function BatchScan() {
 }
 
 /**
- * One button for everything, so that it keeps the focus. After its label has changed it rests for a moment:
- * the second half of a double tap on **Scan** must not count as **Stop**.
+ * One button for everything, so that it keeps the focus. It rests for a moment after each tap and each new
+ * label: the second half of a double tap on **Scan** must not count as **Stop**, nor as another **Scan**.
  */
 function MainButton({ label, busy, onClick }: { label: string; busy: boolean; onClick: () => void }) {
-  const [known, setKnown] = useState(label);
+  const [taps, setTaps] = useState(0);
+  const now = `${label} ${taps}`;
+  const [rested, setRested] = useState(now);
   useEffect(() => {
-    const timer = setTimeout(() => setKnown(label), 500);
+    const timer = setTimeout(() => setRested(now), 500);
     return () => clearTimeout(timer);
-  }, [label]);
+  }, [now]);
   return (
     <Button
       variant={label.startsWith("Stop") ? "secondary" : "primary"}
-      busy={busy || known !== label}
-      onClick={onClick}
+      busy={busy || rested !== now}
+      onClick={() => {
+        setTaps(taps + 1);
+        onClick();
+      }}
       className="w-full sm:w-auto sm:justify-self-start sm:px-8"
     >
       {label}
