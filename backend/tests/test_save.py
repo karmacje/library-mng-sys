@@ -127,6 +127,7 @@ def test_undecided_duplicate(owner, admin):
         "genre",
         "subgenre_id",
         "subgenre",
+        "photos",
     }
     assert books(admin).fetchall() == [("Dune", 1, FANTASY)]
     assert counts(admin) == (1, 1, 1)
@@ -155,6 +156,8 @@ def test_all_or_nothing(owner, admin):
         {"subgenre_id": "x"},
         {"subgenre_id": None},
         {"duplicate_action": "skip"},
+        {"photo": "true"},
+        {"photo": None},
         {"id": "extra"},
     ],
 )

@@ -77,6 +77,7 @@ def test_anon_access(admin, db_url, anon_db):
 
 @pytest.mark.parametrize("table", ["books", "receipts", "history", "genres", "subgenres"])
 def test_no_direct_writes(db_url, table):
+    as_role(db_url, "authenticated", f"select * from public.{table}", pg.OWNER)  # may read
     for query in (
         f"insert into public.{table} default values",
         f"update public.{table} set library_id = library_id",
@@ -84,6 +85,18 @@ def test_no_direct_writes(db_url, table):
     ):
         with pytest.raises(psycopg.errors.InsufficientPrivilege):
             as_role(db_url, "authenticated", query, pg.OWNER)
+
+
+def test_owner_reads_receipts(admin, db_url):
+    add_book(admin, "Dune")
+    admin.execute(
+        "insert into receipts (library_id, receipt, actor, book_id)"
+        " select library_id, gen_random_uuid(), %s, id from books",
+        (pg.OWNER,),
+    )
+    count = "select count(*) from public.receipts"
+    assert as_role(db_url, "authenticated", count, pg.OWNER) == [(1,)]
+    assert as_role(db_url, "authenticated", count, pg.STRANGER) == [(0,)]
 
 
 def test_non_member(admin, db_url):

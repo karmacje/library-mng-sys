@@ -4,7 +4,7 @@ from typing import Annotated, Any, Literal
 from uuid import UUID
 
 from fastapi import APIRouter, Depends
-from pydantic import AfterValidator, Field, StrictInt
+from pydantic import AfterValidator, Field, StrictBool, StrictInt
 
 from app.auth import require_owner
 from app.db import Db, get_db
@@ -22,6 +22,8 @@ class SaveItem(Model):
     subgenre_id: UUID
     copies: Annotated[StrictInt, Field(ge=1, le=1_000_000)]
     duplicate_action: Literal["add_copy"] | None = None
+    # The browser has put its photo in Storage.
+    photo: StrictBool = False
 
 
 def _unique_receipts(items: list[SaveItem]) -> list[SaveItem]:
