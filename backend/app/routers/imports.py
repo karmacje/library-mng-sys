@@ -145,7 +145,9 @@ def _copies(value: Any, title: str) -> int:
         fix = {"title": title, "copies": 1} if len(title) <= 1000 else None
     shown = text or " ".join(str(value).split())
     raise Problem(
-        f"Copies is \u201c{shown[:50]}\u201d, and not a whole number from 1 to 1,000,000.", fix
+        f"\u201c{shown[:50]}\u201d stands under Copies. "
+        "It should be a whole number from 1 to 1,000,000.",
+        fix,
     )
 
 
@@ -432,6 +434,16 @@ def import_file(
     blocks, _ = file
     if len(subgenre_id) != len(blocks):
         raise _refuse("The file has changed since the preview. Choose it again.")
+    copies = Counter()
+    for block in blocks:
+        for row in block["rows"]:
+            if not row["skip"] and not row["problem"]:
+                copies[row["key"]] += row["copies"]
+                if copies[row["key"]] > MAX_COPIES:
+                    raise _refuse(
+                        f"The copies of \u201c{row['title'][:100]}\u201d add up to more than "
+                        "1,000,000. Correct them first."
+                    )
     items = [
         book | {"subgenre_id": str(home)}
         for block, home in zip(blocks, subgenre_id, strict=True)

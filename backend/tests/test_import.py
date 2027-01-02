@@ -145,8 +145,16 @@ def test_preview(owner, admin):
     assert issues(reply, "title", "text", "copies") == [
         ("title", [5], "The title is missing."),
         ("text", [6], "The title is the date December 6, 2026, and not a text."),
-        ("copies", [4], "Copies is “V. 1”, and not a whole number from 1 to 1,000,000."),
-        ("copies", [5], "Copies is “1.5”, and not a whole number from 1 to 1,000,000."),
+        (
+            "copies",
+            [4],
+            "“V. 1” stands under Copies. It should be a whole number from 1 to 1,000,000.",
+        ),
+        (
+            "copies",
+            [5],
+            "“1.5” stands under Copies. It should be a whole number from 1 to 1,000,000.",
+        ),
     ]
     assert reply["tabs"] == []  # An empty one is no problem.
     assert reply["no_publisher"] == 6
@@ -332,7 +340,9 @@ def test_error_values(owner):
     assert texts[:3] == [
         f"The {name} is the Excel error #N/A." for name in ("title", "author", "publisher")
     ]
-    assert texts[21] == "Copies is “#N/A”, and not a whole number from 1 to 1,000,000."
+    assert (
+        texts[21] == "“#N/A” stands under Copies. It should be a whole number from 1 to 1,000,000."
+    )
 
 
 def test_all_or_nothing(owner, owner_db, admin):

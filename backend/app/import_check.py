@@ -6,6 +6,8 @@ from collections.abc import Iterable, Iterator
 from difflib import SequenceMatcher
 from typing import Any
 
+from app.routers.classify import book_match
+
 Row = dict[str, Any]
 Issue = dict[str, Any]
 
@@ -26,7 +28,11 @@ _MARKS = re.compile(r"[*\\<>{}^~]")
 _BROKEN = re.compile("\ufffd|\u00e2\u20ac|[\u00c2\u00c3][\u0080-\u00bf]")
 # With its end as in "children's" and "you're", but "O'Brien" is two.
 _WORD = re.compile(r"[^\W\d_]+(?:['\u2019][^\W\d_]{1,2}(?![^\W\d_]))*")
-_ROMAN = re.compile(r"[IVX]{2,}")
+_ROMAN = re.compile(r"(?:WW)?[IVX]{2,}")
+_AFTER_DIGIT = re.compile(r"\d['\u2019]?$")
+_VOWEL = re.compile(r"[aeiouy]|[^\x00-\x7f]", re.IGNORECASE)
+_ENDINGS = frozenset("st nd rd th s".split())  # Of numbers, as in "1st" and "90's".
+_SHORT = frozenset("mr mrs ms dr jr sr st".split())  # Without a vowel, but no abbreviations.
 _SMALL = frozenset("a an and as at but by for from in of on or the to with".split())
 
 
@@ -203,8 +209,9 @@ def _alike(rows: list[Row]) -> Iterator[Issue]:
                 continue
             issue = _issue("alike", of)
             for i, name in enumerate(("author", "publisher"), start=1):
-                key = max((row["key"][i] for row in of), key=len)
-                fullest = next(row[name] for row in of if row["key"][i] == key)
+                # Without marks: the suggestion to remove them would make the rows differ again.
+                fullest = max((_without_marks(row[name]) for row in of), key=len)
+                key = book_match(fullest)
                 for row, line in zip(of, issue["rows"], strict=True):
                     if row["key"][i] != key:
                         line.setdefault("fix", {})[name] = fullest
@@ -265,10 +272,15 @@ def _title_case(text: str) -> str:
     """Capitals at the start of the words, except in the small ones inside a title."""
 
     def word(found: re.Match) -> str:
-        old = found[0]
+        old, low, before = found[0], found[0].lower(), text[: found.start()]
         if _ROMAN.fullmatch(old):
             return old
-        inside = found.start() and not text[: found.start()].rstrip().endswith((":", "."))
-        return old.lower() if inside and old.lower() in _SMALL else old.capitalize()
+        vowel = _VOWEL.search(old)
+        if _AFTER_DIGIT.search(before[-2:]) and (vowel or low in _ENDINGS):
+            return low
+        if old.isupper() and not vowel and low not in _SHORT:
+            return old  # "DVD"
+        inside = before and not before.rstrip().endswith((":", "."))
+        return low if inside and low in _SMALL else old.capitalize()
 
     return _WORD.sub(word, text)

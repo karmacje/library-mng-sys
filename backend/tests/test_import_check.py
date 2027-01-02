@@ -1,6 +1,7 @@
 """What is flagged in an Excel file, and the changes that the owner makes before the import."""
 
 import json
+import random
 import time
 from datetime import date
 
@@ -120,6 +121,19 @@ def test_more_of_each_kind():
     assert beside["text"] == "Rows 3 to 6 repeat rows 4 to 7 of the list Manga."
 
 
+def test_capitals_beside_numbers_and_abbreviations():
+    for title, better in (
+        ("THE 1ST AND 2ND WORLD", "The 1st and 2nd World"),
+        ("SONGS OF THE 90'S IN 3D", "Songs of the 90's in 3D"),
+        ("WWII ON DVD AND CD-ROM", "WWII on DVD and CD-Rom"),
+        ("DR. FOX AND MRS. HEN", "Dr. Fox and Mrs. Hen"),
+        ("html for mr fox", "Html for Mr Fox"),
+    ):
+        assert suggestions(find((title, "Ann"))) == [{"title": better}]
+        assert find((better, "Ann")) == []
+    assert find(("HTML DVD", "Ann"), ("1st", "Ben")) == []  # Nothing better is known.
+
+
 def test_right_rows_are_not_flagged():
     for rows in (
         [
@@ -163,6 +177,37 @@ def test_suggestions():
             left = kinds(find(*rows, fixes=fixes_of(find(*rows))))
             # The same book three times is right: the copies are added up.
             assert left == ([("repeated", [3, 4, 5])] if kind == "alike" else []), kind
+
+
+def test_all_suggestions_come_to_an_end():
+    """Used again and again, also where several are for the same text."""
+    titles = ["Oak", "*Oak*", "OAKS AT HOME", "Oaks_at home", "the oak", None, TODAY]
+    names = ["Ann Reed", "Ann *Reed*", "ANN REED", "Ann Rede", "A^nn_Reed**", ""]
+    houses = ["", "", "Hill", "Hill*", "HILL HOUSE", "***", "Hill\ufffd"]
+    copies = [None, 2, "V. 1", "Vol 2", "a few"]
+    for seed in range(40):
+        pick = random.Random(seed).choice
+        rows = [(pick(titles), pick(names), pick(houses), pick(copies)) for _ in range(12)]
+        rows += rows[:4]
+        sent, rounds = {}, 0
+        while new := fixes_of(find(*rows, fixes=list(sent.values()))):
+            for fix in new:
+                sent.setdefault((fix["block"], fix["row"]), {}).update(fix)
+            rounds += 1
+            assert rounds <= 5, seed
+
+
+def test_too_many_copies_together(owner, admin):
+    """The title is named, because the rows can be far from each other."""
+    rows = [("Elm", "Ann", "", 1_000_000), ("Oak", "Ann", "", 999_999), ("OAK", "Ann", "", 2)]
+    file = workbook({"A": {"Manga": rows}})
+    error = refused(send(owner, file, MANGA), 422, "invalid_input")
+    assert error["message"] == (
+        "The copies of “OAK” add up to more than 1,000,000. Correct them first."
+    )
+    assert counts(admin) == (0, 0, 0)
+    less = [{"block": 0, "row": 5, "copies": 1}]
+    assert imported(send(owner, file, MANGA, fixes=less))["copies"] == 2_000_000
 
 
 def test_fixed_import(owner, admin):
@@ -218,7 +263,10 @@ def test_changed(owner):
         blank
         | {"row": 4, "title": "Elm", "author": "", "copies": None}
         | {"fix": {"copies": 1, "author": ""}}
-        | {"text": "Copies is \u201cV. 1\u201d, and not a whole number from 1 to 1,000,000."},
+        | {
+            "text": "\u201cV. 1\u201d stands under Copies. "
+            "It should be a whole number from 1 to 1,000,000."
+        },
         blank | {"row": 5, "title": "Fir", "author": "Cy", "copies": 1, "fix": {"skip": True}},
     ]
 
