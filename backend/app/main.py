@@ -7,7 +7,7 @@ from starlette.exceptions import HTTPException
 
 from app.errors import AppError
 from app.middleware import RequestMiddleware
-from app.routers import catalog, classify, extract, save, taxonomy
+from app.routers import catalog, classify, extract, imports, save, taxonomy
 
 logging.basicConfig(level=logging.INFO, format="%(levelname)s %(name)s %(message)s")
 # At INFO these log URLs, which hold search text.
@@ -16,7 +16,7 @@ for name in ("httpx", "httpx2", "httpcore", "google_genai"):
 
 app = FastAPI(title="Library LKKS API")
 app.add_middleware(RequestMiddleware)
-for module in (extract, classify, save, catalog, taxonomy):
+for module in (extract, classify, save, catalog, taxonomy, imports):
     app.include_router(module.router)
 
 

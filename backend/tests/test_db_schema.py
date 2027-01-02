@@ -19,6 +19,8 @@ CALLERS = {
     "find_books": {"authenticated"},
     "list_books": {"authenticated"},
     "save_books": {"authenticated"},
+    "match_books": {"authenticated"},
+    "import_books": {"authenticated"},
     "edit_book": {"authenticated"},
     "delete_book": {"authenticated"},
     "change_taxonomy": {"authenticated"},

@@ -1,0 +1,323 @@
+import logging
+import time
+from datetime import date
+from io import BytesIO
+from uuid import uuid4
+from zipfile import ZIP_DEFLATED, ZipFile
+
+import pytest
+from openpyxl import Workbook
+
+from app.routers import imports
+from tests import pg
+from tests.test_save import counts, refused
+
+SPECULATIVE = "00000000-0000-4000-8000-000000000021"
+MANGA = "00000000-0000-4000-8000-000000000024"
+EARLY = "00000000-0000-4000-8000-000000000031"
+NAMES = ["BOOK ID", "BOOK TITLE", "AUTHOR", "PUBLISHER", "COPIES"]
+
+
+def workbook(tabs):
+    """Tabs of lists side by side: `{tab: {heading: [(title, author, publisher, copies), ...]}}`."""
+    book = Workbook()
+    book.remove(book.active)
+    for tab, lists in tabs.items():
+        sheet = book.create_sheet(tab)
+        for i, (heading, rows) in enumerate(lists.items()):
+            left = 1 + 6 * i
+            sheet.cell(1, left, heading)
+            sheet.merge_cells(start_row=1, end_row=1, start_column=left, end_column=left + 4)
+            for j, name in enumerate(NAMES):
+                sheet.cell(2, left + j, name)
+            for number, row in enumerate(rows, start=1):
+                sheet.cell(2 + number, left, number)
+                for j, value in enumerate(row, start=1):
+                    sheet.cell(2 + number, left + j, value)
+    file = BytesIO()
+    book.save(file)
+    return file.getvalue()
+
+
+def replaced(data, part, change):
+    """The same file with one of its parts changed."""
+    file = BytesIO()
+    with ZipFile(BytesIO(data)) as old, ZipFile(file, "w", ZIP_DEFLATED) as new:
+        for name in old.namelist():
+            new.writestr(name, change(old.read(name)) if name == part else old.read(name))
+    return file.getvalue()
+
+
+def preview(client, data):
+    reply = client.post("/api/import/preview", content=data)
+    assert reply.status_code == 200, reply.text
+    return reply.json()
+
+
+def send(client, data, *homes, import_id=None):
+    params = {"import_id": import_id or str(uuid4()), "subgenre_id": homes}
+    return client.post("/api/import", params=params, content=data)
+
+
+def imported(reply):
+    assert reply.status_code == 200, reply.text
+    return reply.json()
+
+
+def books(admin):
+    query = "select title, author, publisher, copies, subgenre_id::text from books order by 1, 3"
+    return admin.execute(query).fetchall()
+
+
+FILE = {
+    "FICTION ": {
+        "Speculative Fiction (Fantasy, Horror)": [
+            (" First  Light ", "Ann Reed", None, None),
+            ("Night Walk", "—", "-", 2),
+            (None, "Nobody", None, None),
+            (date(2026, 12, 6), "Ann Reed", None, None),
+        ],
+        "Manga": [(7, None, None, "3 pcs"), ("Odd", None, None, "V. 1"), ("Half", None, None, 1.5)],
+        "Graphics": [],
+    },
+    "CHILDREN": {
+        "Early Children's Books": [("FIRST light", "ann reed", None, 4), ("Ten Ducks", "", "", "")],
+        "Something else": [("Lost", None, None, 1)],
+    },
+    "Notes": {},
+}
+
+
+def test_preview(owner, admin):
+    file = workbook(FILE)
+    reply = preview(owner, file)
+    keys = "heading subgenre_id rows new in_catalog repeated problems".split()
+    assert [tuple(block[key] for key in keys) for block in reply["blocks"]] == [
+        ("Speculative Fiction (Fantasy, Horror)", SPECULATIVE, 4, 2, 0, 0, 2),
+        ("Manga", MANGA, 3, 1, 0, 0, 2),
+        (
+            "Early Children's Books",
+            EARLY,
+            2,
+            1,
+            0,
+            1,
+            0,
+        ),  # The app writes it with another apostrophe.
+        ("Something else", None, 1, 1, 0, 0, 0),
+    ]
+    assert [block["tab"] for block in reply["blocks"]] == [
+        "FICTION ",
+        "FICTION ",
+        "CHILDREN",
+        "CHILDREN",
+    ]
+    assert reply["copies"] == 1 + 2 + 3 + 4 + 1 + 1
+    assert [(p["heading"], p["row"], p["reason"].split(".")[0]) for p in reply["problems"]] == [
+        ("Manga", 4, "Copies is not a whole number from 1 to 1,000,000"),
+        ("Speculative Fiction (Fantasy, Horror)", 5, "The title is missing"),
+        ("Manga", 5, "Copies is not a whole number from 1 to 1,000,000"),
+        (
+            "Speculative Fiction (Fantasy, Horror)",
+            6,
+            "The title, author or publisher is a date",
+        ),
+    ]
+
+    homes = [block["subgenre_id"] or MANGA for block in reply["blocks"]]
+    assert imported(send(owner, file, *homes)) == {"books": 5, "copies": 12, "in_catalog": 0}
+    assert books(admin) == [
+        ("7", "", "", 3, MANGA),
+        ("First Light", "Ann Reed", "", 5, SPECULATIVE),
+        ("Lost", "", "", 1, MANGA),
+        ("Night Walk", "", "", 2, SPECULATIVE),
+        ("Ten Ducks", "", "", 1, EARLY),
+    ]
+
+
+def test_columns_and_texts(owner):
+    """A tab without a heading row, with other columns between, and a tab that is no list."""
+    book = Workbook()
+    sheet = book.active
+    sheet.title = "Manga"
+    sheet.append(["Shelf", "Copies", "Book Title", "Year", "Author"])
+    sheet.append(["A", 9, "Plain", 1999, "x" * 1001])
+    sheet.append(["A", 9, "x" * 1000, 1999, None])
+    sheet.append(["A", None, None, 1999, None])
+    book.create_sheet("Notes").append(["Call Ann"])
+    file = BytesIO()
+    book.save(file)
+    reply = preview(owner, file.getvalue())
+    # The copies left of the title belong to no list.
+    assert (reply["blocks"][0]["subgenre_id"], reply["blocks"][0]["new"], reply["copies"]) == (
+        MANGA,
+        1,
+        1,
+    )
+    assert [(p["tab"], p["row"]) for p in reply["problems"]] == [("Notes", None), ("Manga", 2)]
+    assert "at most 1,000 characters" in reply["problems"][1]["reason"]
+
+
+def test_preview_writes_nothing(owner, admin):
+    preview(owner, workbook(FILE))
+    assert counts(admin) == (0, 0, 0)
+
+
+def test_twice(owner, admin):
+    file = workbook({"A": {"Manga": [("Dune", "", "", 2), ("Akira", "", "", 1)]}})
+    first = str(uuid4())
+    done = {"books": 2, "copies": 3, "in_catalog": 0}
+    assert imported(send(owner, file, MANGA, import_id=first)) == done
+    saved = books(admin)
+    action, before, after = admin.execute(
+        "select action, before_record, after_record from history where id = %s", (first,)
+    ).fetchone()
+    ids = {str(row[0]) for row in admin.execute("select id from books")}
+    assert (action, before, set(after["book_ids"])) == ("imported", None, ids)
+
+    # The same press, sent again after its answer was lost.
+    assert imported(send(owner, file, MANGA, import_id=first)) == done
+    assert counts(admin) == (2, 0, 1)
+    # The same file, chosen again. Also for another sub-genre.
+    assert preview(owner, file)["blocks"][0]["in_catalog"] == 2
+    again = imported(send(owner, file, SPECULATIVE))
+    assert again == {"books": 0, "copies": 0, "in_catalog": 2}
+    assert books(admin) == saved
+
+
+def test_same_book(owner, admin):
+    """The first place in the file wins: tab by tab, and in a tab list by list."""
+    file = workbook(
+        {
+            "A": {
+                "Manga": [
+                    ("Other", "", "", 1),
+                    ("Ducks:  Ten", "Ann", "", 2),
+                    ("DUCKS: TEN", "ann", "", None),
+                ],
+                "Graphics": [("Ducks: Ten", "Ann", "", 3)],
+            },
+            "B": {"Manga": [("ducks: ten", "Ann", "—", 4), ("Ducks: Ten", "Ann", "Reed", 1)]},
+        }
+    )
+    reply = preview(owner, file)
+    assert [(b["new"], b["repeated"]) for b in reply["blocks"]] == [(2, 1), (0, 1), (1, 1)]
+    assert imported(send(owner, file, MANGA, SPECULATIVE, EARLY))["copies"] == reply["copies"] == 12
+    assert books(admin)[:2] == [
+        ("Ducks: Ten", "Ann", "", 10, MANGA),
+        ("Ducks: Ten", "Ann", "Reed", 1, EARLY),
+    ]
+
+
+def test_all_or_nothing(owner, owner_db, admin):
+    def item(**changes):
+        good = {"title": "Dune", "author": "", "publisher": "", "subgenre_id": MANGA, "copies": 1}
+        return good | changes
+
+    for bad, code in [
+        ({"title": "\u00a0"}, "invalid_input"),
+        ({"title": "x" * 1001}, "invalid_input"),
+        ({"copies": 0}, "invalid_input"),
+        ({"copies": 1_000_001}, "invalid_input"),
+        ({"copies": None}, "invalid_input"),
+        ({"subgenre_id": str(uuid4())}, "not_found"),
+        ({"subgenre_id": None}, "not_found"),
+    ]:
+        items = [item(title="Good"), item(**{"title": "Bad", **bad})]
+        with pytest.raises(imports.AppError) as raised:
+            owner_db.rpc("import_books", {"p_import": str(uuid4()), "p_items": items})
+        assert raised.value.code == code, bad
+    file = workbook({"A": {"Manga": [("Dune",)]}})
+    refused(send(owner, file, str(uuid4())), 404, "not_found")
+    refused(send(owner, file), 422, "invalid_input")
+    refused(send(owner, file, MANGA, MANGA), 422, "invalid_input")
+    refused(send(owner, file, MANGA, import_id="1"), 422, "invalid_input")
+    assert counts(admin) == (0, 0, 0)
+
+
+def test_ten_thousand(owner, admin):
+    rows = [
+        (f"Title {i}: a part of it", f"Author {i % 900}", f"House {i % 40}", i % 3 or None)
+        for i in range(5000)
+    ]
+    file = workbook(
+        {"A": {"Manga": rows, "Graphics": [(f"More {t}", a, p, c) for t, a, p, c in rows]}}
+    )
+    assert sum(block["new"] for block in preview(owner, file)["blocks"]) == 10_000
+
+    blocks, _ = imports.read_file(file)
+    items = [book | {"subgenre_id": MANGA} for block in blocks for book in block["books"]]
+    started = time.monotonic()
+    done = pg.PgDb(_url(admin), pg.OWNER_TOKEN).rpc(
+        "import_books", {"p_import": str(uuid4()), "p_items": items}
+    )
+    assert time.monotonic() - started < 5
+    assert done["books"] == 10_000
+
+    for path in (
+        "/api/books",
+        "/api/books?q=more%20title%204999",
+        "/api/books?page=300",
+        "/api/books/export",
+    ):
+        times = []
+        for _ in range(3):  # The best of three: other programs run on the same computer.
+            started = time.monotonic()
+            reply = owner.get(path)
+            times.append(time.monotonic() - started)
+        assert (reply.status_code, min(times) < 1) == (200, True), (path, times)
+    assert len(reply.text.splitlines()) == 10_001
+    assert owner.get("/api/books?q=more%20title%204999").json()["total"] == 1
+    assert sum(block["in_catalog"] for block in preview(owner, file)["blocks"]) == 10_000
+
+
+def _url(admin):
+    return (
+        f"{admin.info.dsn} password={admin.info.password}"
+        if admin.info.password
+        else admin.info.dsn
+    )
+
+
+def test_bad_files(owner, monkeypatch, caplog):
+    good = workbook({"A": {"Manga": [("Dune",)]}})
+    sheet = "xl/worksheets/sheet1.xml"
+    entity = b'<!DOCTYPE a [<!ENTITY a "' + b"x" * 1000 + b'">]>'
+    files = {
+        b"": "not an Excel file",
+        b"title,author\nDune,": "not an Excel file",
+        b"PK\x03\x04 cut off": "not an Excel file",
+        b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1" + bytes(600): "password",
+        good[: len(good) // 2]: "not an Excel file",
+        replaced(good, sheet, lambda xml: xml[:-40]): "damaged",
+        replaced(good, sheet, lambda xml: entity + xml.replace(b"Dune", b"&a;" * 9)): "damaged",
+        replaced(good, sheet, lambda xml: xml + b" " * imports.MAX_UNPACKED): "too large",
+        workbook({"A": {}}): "No books were found",
+        workbook({"A": {"Manga": []}}): "No books were found",
+    }
+    for file, words in files.items():
+        error = refused(owner.post("/api/import/preview", content=file), 422, "invalid_input")
+        assert words in error["message"]
+        refused(send(owner, file, MANGA), 422, "invalid_input")
+    refused(owner.post("/api/import/preview", content=bytes(4 * 1024 * 1024 + 1)), 413, "too_large")
+
+    three = workbook({"A": {"Manga": [("Secret title",)] * 3}})
+    monkeypatch.setattr(imports, "MAX_BOOKS", 2)
+    error = refused(owner.post("/api/import/preview", content=three), 422, "invalid_input")
+    assert "too many books" in error["message"]
+    monkeypatch.setattr(imports, "MAX_ROWS", 4)
+    error = refused(owner.post("/api/import/preview", content=three), 422, "invalid_input")
+    assert "too many rows" in error["message"]
+    with caplog.at_level(logging.DEBUG):
+        owner.post("/api/import/preview", content=good)
+        send(owner, good, MANGA)
+    assert "route=/api/import/preview" in caplog.text
+    assert "Dune" not in caplog.text
+
+
+def test_owner_only(demo, stranger, admin):
+    file = workbook({"A": {"Manga": [("Dune",)]}})
+    for client, status in ((demo, 401), (stranger, 403)):
+        refused(client.post("/api/import/preview", content=file), status, "unauthenticated")
+        refused(send(client, file, MANGA), status, "unauthenticated")
+    assert counts(admin) == (0, 0, 0)
