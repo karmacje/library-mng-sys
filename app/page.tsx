@@ -1,44 +1,5 @@
-"use client";
-
-import { useRouter } from "next/navigation";
-import { useEffect, useState } from "react";
-
-import { SignIn } from "@/components/auth/sign-in";
-import { Logo } from "@/components/logo";
-import { Button } from "@/components/ui/button";
-import { canSignIn, startDemo, useMode } from "@/lib/session";
+import { Welcome } from "@/components/auth/welcome";
 
 export default function WelcomePage() {
-  const mode = useMode();
-  const router = useRouter();
-  const [signingIn, setSigningIn] = useState(false);
-  useEffect(() => {
-    if (mode === "owner") router.replace("/scan");
-  }, [mode, router]);
-
-  function tryDemo() {
-    startDemo();
-    router.push("/scan");
-  }
-
-  return (
-    <main className="mx-auto grid min-h-dvh max-w-md content-center p-4">
-      <div className="grid gap-6 rounded-2xl border border-line bg-paper p-6">
-        <h1 className="text-xl">
-          <Logo />
-        </h1>
-        <p className="text-muted">Photograph the covers of your books, and this app catalogs them for you.</p>
-        {/* Their place is kept while the mode is not known, and while the owner is sent on. */}
-        <div className={`grid gap-3 ${mode === "loading" || mode === "owner" ? "invisible" : ""}`}>
-          <Button disabled={!canSignIn} onClick={() => setSigningIn(true)}>
-            {canSignIn ? "Sign in" : "Sign-in is not set up"}
-          </Button>
-          <Button variant="secondary" onClick={tryDemo}>
-            Try demo
-          </Button>
-        </div>
-      </div>
-      <SignIn open={signingIn} onClose={() => setSigningIn(false)} onDone={() => setSigningIn(false)} />
-    </main>
-  );
+  return <Welcome />;
 }
