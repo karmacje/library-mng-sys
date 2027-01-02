@@ -9,6 +9,7 @@ import { Filters } from "@/components/catalog/filters";
 import { useBooks } from "@/components/catalog/use-books";
 import { useFilter } from "@/components/catalog/use-filter";
 import { usePhotos } from "@/components/catalog/use-photos";
+import { ImportButton } from "@/components/import/import-button";
 import { Button } from "@/components/ui/button";
 import { buttonClass } from "@/components/ui/button-class";
 import { ErrorNotice } from "@/components/ui/notice";
@@ -71,10 +72,15 @@ export function Catalog() {
           <p role="status" className="text-sm text-muted">
             {status({ known, loading, page, error: !!error, filtered })}
           </p>
-          {source.exportCsv && known && !!page?.total && (
-            <Button variant="secondary" onClick={() => exportCsv(filters.search())}>
-              Export CSV
-            </Button>
+          {source.exportCsv && (
+            <div className="flex flex-wrap gap-2">
+              <ImportButton />
+              {known && !!page?.total && (
+                <Button variant="secondary" onClick={() => exportCsv(filters.search())}>
+                  Export CSV
+                </Button>
+              )}
+            </div>
           )}
         </div>
         {error && <ErrorNotice key={filterKey(filter)} error={error} onAction={reload} />}
