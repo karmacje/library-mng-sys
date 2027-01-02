@@ -158,7 +158,7 @@ Step 2, build. These points are fixed, the rest follows from the file:
 | Same book twice in the file | One Book, copies added up |
 | Book already in the Catalog | Left as it is, and counted in the result. So importing the same file twice changes nothing |
 | Writing | One database function, `import_books`, in one transaction: all or nothing. Set-based, not row by row: Supabase ends a statement after 8 seconds, and the backend's client gives up after 10 |
-| Rules | The same checks as `save_books`: owner only, library lock, title not blank, copies 1 to 1,000,000, sub-genre exists. The server repeats every check when importing and does not trust the preview |
+| Rules | The same checks as `save_books`: owner only, library lock, title not blank, copies 1 to 1,000,000, sub-genre exists. Copies that are added up have the same limit. The server repeats every check when importing and does not trust the preview |
 | History | One row per import, with the number and the IDs of the new Books, so that an import can be undone by hand |
 | AI | None. 9,900 titles would use up the free quota. Cleaning is limited to rules that cannot damage a title, and is agreed with the owner first |
 | Photos | None. Imported Books show the placeholder |
@@ -167,12 +167,13 @@ Decided after reading the file, with the owner:
 
 | Point | Decision |
 |---|---|
-| Layout | A tab can hold several lists side by side. A list starts at its column **BOOK TITLE** and may have **AUTHOR**, **PUBLISHER** and **COPIES**. The cell above is its name, or the name of the tab if there is none. Other columns are ignored. So the preview has one line per list, not per tab |
+| Layout | A tab can hold several lists side by side. A list starts at its column **BOOK TITLE**, and in that row at every other cell with "title" in it, except a subtitle. It may have **AUTHOR**, **PUBLISHER** and **COPIES**. The cell above is its name, or the name of the tab if there is none. Other columns are ignored. So the preview has one line per list, not per tab |
+| Lists that are not side by side | If another title header (BOOK TITLE, BOOK TITLES, BOOKTITLE, TITLE OF BOOK, or TITLE with AUTHOR, PUBLISHER or COPIES in its row) comes below the first one, the file is refused with the tab and the row |
 | Sub-genre | The one with the name of the list. What follows in brackets is ignored, and `'` counts as `’`. Without a match the owner chooses |
 | Same book in several lists | The first place in the file wins: tab by tab, and in a tab from left to right |
 | Copies | Blank or a dash is 1. "2", "2 copies" and "2 pcs" are 2. Anything else cannot be imported |
 | Cleaning | Spaces at the ends are cut and several become one. A dash alone is blank. Capitals, spelling and the order of names stay |
-| Cannot be imported | A row without a title, with a date as text, with text over 1,000 characters or with odd copies. Nothing is guessed |
+| Cannot be imported | A row without a title, with a date as text, with text over 1,000 characters, with an Excel error such as #N/A or with odd copies. Nothing is guessed |
 | Limits | 4 MB, 50 MB unpacked, 100,000 rows with the empty ones, 20,000 books |
 | Mistakes in the file itself | Corrected in a copy that the owner imports, not by code |
 
@@ -189,16 +190,16 @@ A refused file is `invalid_input` with the reason in words. A file with a docume
 
 Checklist:
 
-- [ ] A workbook with several tabs gives the right genre, sub-genre and numbers in the preview (`test_import.py::test_preview`)
-- [ ] The preview writes nothing (`test_import.py::test_preview_writes_nothing`)
-- [ ] Import, then the same file again: the second time 0 new Books, copies unchanged (`test_import.py::test_twice`)
-- [ ] The same book in two rows or two tabs is one Book with the copies added up (`test_import.py::test_same_book`)
-- [ ] One bad row in the database step means nothing is saved (`test_import.py::test_all_or_nothing`)
-- [ ] 10,000 rows are imported in under 5 seconds on the local database, and the Catalog then lists, searches and exports them, each under 1 second (`test_import.py::test_ten_thousand`)
-- [ ] Not an Excel file, a damaged or protected one, an empty one, one that is too large or unpacks to too much: a clear error each (`test_import.py::test_bad_files`)
-- [ ] A stranger gets 403, a visitor 401, and the demo has no button (`test_import.py::test_owner_only`, `import.spec.ts::demo`)
-- [ ] Choose, preview, change a genre, import, see the Books in the Catalog **(phone)** (`import.spec.ts::import`)
-- [ ] A double tap, a reload and a lost connection in the middle never import twice (`import.spec.ts::interrupted`)
+- [x] A workbook with several tabs gives the right genre, sub-genre and numbers in the preview (`test_import.py::test_preview`)
+- [x] The preview writes nothing (`test_import.py::test_preview_writes_nothing`)
+- [x] Import, then the same file again: the second time 0 new Books, copies unchanged (`test_import.py::test_twice`)
+- [x] The same book in two rows or two tabs is one Book with the copies added up (`test_import.py::test_same_book`)
+- [x] One bad row in the database step means nothing is saved (`test_import.py::test_all_or_nothing`)
+- [x] 10,000 rows are imported in under 5 seconds on the local database, and the Catalog then lists, searches and exports them, each under 1 second (`test_import.py::test_ten_thousand`)
+- [x] Not an Excel file, a damaged or protected one, an empty one, one that is too large or unpacks to too much: a clear error each (`test_import.py::test_bad_files`)
+- [x] A stranger gets 403, a visitor 401, and the demo has no button (`test_import.py::test_owner_only`, `import.spec.ts::demo`)
+- [x] Choose, preview, change a genre, import, see the Books in the Catalog **(phone)** (`import.spec.ts::import`)
+- [x] A double tap, a reload and a lost connection in the middle never import twice (`import.spec.ts::interrupted`)
 - [ ] The preview of the owner's real file has the same number of rows as the file, counted in another way. Run on the local test database only
 - [ ] **(live)** The owner imports the real file
 
