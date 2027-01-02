@@ -7,11 +7,17 @@ const bucket = () => supabase!.storage.from("covers");
 const AT_ONCE = 4;
 /** A save waits no longer than this for the next photo to arrive. */
 const STALLED_MS = 30_000;
-const LINK_SECONDS = 3600;
+export const LINK_SECONDS = 3600;
+
+/** What has arrived since the page was opened: the cover of each receipt. A retake is another cover. */
+const arrived = new Map<string, string>();
 
 type GetPhoto = (coverId: string) => Promise<Blob | undefined>;
 
-/** Uploads the photos of these rows and gives the receipts of those that arrived. Never throws. */
+/**
+ * Uploads the photos of these rows and gives the receipts of those that are there. Never throws.
+ * A save that is tried again does not send them twice.
+ */
 export async function uploadPhotos(rows: Row[], getPhoto: GetPhoto): Promise<string[]> {
   const kept: string[] = [];
   const waiting = [...rows];
@@ -23,8 +29,12 @@ export async function uploadPhotos(rows: Row[], getPhoto: GetPhoto): Promise<str
     const { data } = await supabase!.auth.getSession();
     const userId = data.session?.user.id;
     for (let row; userId && (row = waiting.shift()); ) {
-      if (!(await upload(`${userId}/${row.receipt}.jpg`, row.coverId, getPhoto))) continue;
-      kept.push(row.receipt);
+      const { receipt, coverId } = row;
+      if (arrived.get(receipt) !== coverId) {
+        if (!(await upload(`${userId}/${receipt}.jpg`, coverId, getPhoto))) continue;
+        arrived.set(receipt, coverId);
+      }
+      kept.push(receipt);
       clearTimeout(timer);
       timer = setTimeout(giveUp, STALLED_MS);
     }

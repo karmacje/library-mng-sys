@@ -74,6 +74,19 @@ test("tries each twice, and a photo that fails does not stop the others", async 
   expect(Object.fromEntries(tries)).toEqual({ [pathOf(once)]: 2, [pathOf(always)]: 2, [pathOf(good)]: 1 });
 });
 
+test("a save that is tried again sends only what is missing, and a retake", async () => {
+  const [there, lost, retaken] = rows(3);
+  storage.upload.mockImplementation(async (path: string) => (path === pathOf(lost) ? broken : fine));
+  expect((await uploadPhotos([there, lost, retaken], getPhoto)).sort()).toEqual(receipts([there, retaken]).sort());
+
+  storage.upload.mockClear();
+  storage.upload.mockResolvedValue(broken);
+  const second = [there, lost, { ...retaken, coverId: "another" }];
+  expect(await uploadPhotos(second, getPhoto)).toEqual([there.receipt]);
+  const sent = new Set(storage.upload.mock.calls.map(([path]) => path));
+  expect(sent).toEqual(new Set([pathOf(lost), pathOf(retaken)]));
+});
+
 test("never throws, also without a session or when Supabase throws", async () => {
   storage.upload.mockRejectedValue(new Error("no connection"));
   expect(await uploadPhotos(rows(2), getPhoto)).toEqual([]);

@@ -102,10 +102,19 @@ export function LargePhotos({ paths, photos }: Props) {
         )}
       </div>
       {/* Outside of the group: here the arrow keys move a photo that is wider than the screen. */}
-      <Dialog open={full && !!link} onClose={() => setFull(false)} title="Scanned cover" wide>
+      <Dialog open={full} onClose={() => setFull(false)} title="Scanned cover" wide>
         <div role="region" aria-label="Photo at full size" tabIndex={0} className="overflow-x-auto">
-          {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img src={link ?? ""} alt="Scanned cover at full size" className="mx-auto max-w-none rounded-lg" />
+          {link ? (
+            // eslint-disable-next-line @next/next/no-img-element
+            <img
+              src={link}
+              alt="Scanned cover at full size"
+              onError={() => photos.failed(path)}
+              className="mx-auto max-w-none rounded-lg"
+            />
+          ) : (
+            <p className="py-10 text-center text-sm text-muted">This photo cannot be shown.</p>
+          )}
         </div>
       </Dialog>
     </>

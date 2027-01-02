@@ -102,14 +102,14 @@ Checklist:
 | `signPhotos(paths)` | Links that work for an hour, for all paths in one request |
 | `removePhotos(paths)` | After a Book is deleted. A failure is ignored |
 
-Upload comes first, then the save. **A photo that cannot be uploaded never stops the save**: the row is saved without it, and the message says so ("9 books added. 2 photos could not be kept."). The photos in the browser are deleted only after the save, as now. A save that is tried again uploads the same paths again, which changes nothing.
+Upload comes first, then the save. **A photo that cannot be uploaded never stops the save**: the row is saved without it, and the message says so ("9 books added. 2 photos could not be kept."). The photos in the browser are deleted only after the save, as now. A save that is tried again sends only the photos that have not arrived yet. After a reload it sends all of them to the same paths again, which changes nothing.
 
 **In the Catalog.**
 
 - List: a small photo (3:4) at the left of each Book, on cards and in the wide list. Without a photo: a quiet placeholder of the same size. Load them lazily.
 - Several photos: a badge with the number on the small photo.
 - Opening a Book shows the photo large above the fields. With several: **Previous** and **Next**, "Photo 2 of 3", arrow keys while it has the focus. Tapping the large photo opens it at full size.
-- One `signPhotos` call per page of the Catalog, not one per Book. A link that has expired is signed again once.
+- One `signPhotos` call per page of the Catalog, not one per Book. A link that has expired is signed again, and a photo that still does not load is tried once more at most.
 - Deleting a Book deletes its photos, and the question says so.
 - Demo: no photos, always `[]`.
 
